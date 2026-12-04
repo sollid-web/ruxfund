@@ -1914,6 +1914,10 @@ function loop_for_data_string($con,$table,$data,$key){
         return FALSE;
     }
 
+    // `user` is a reserved PostgreSQL identifier and is quoted in the schema.
+    if ($table === 'wallet' && $data === 'user') {
+        $data = '"user"';
+    }
     $query=pg_mysqli_query_params($con,"SELECT * FROM ".$table." WHERE ".$data."= ?", [$key]);
     return $query;
 }
@@ -1945,32 +1949,35 @@ function loop_transfer($con,$table,$data){
 
 function add_wallet($con){
     if(isset($_POST["add_wallet"])){
-        $name=$_POST['name'];
-        $category=$_POST['category'];
-        $id=$_POST['id'];
+        $name=trim((string) ($_POST['name'] ?? ''));
+        $category=trim((string) ($_POST['category'] ?? ''));
         $_SESSION["info"]=array('info'=>1,'name'=>'','category'=>'','mega'=>'');
-        
-        if (empty($_POST["name"])) {
-    $_SESSION["info"]['info']='Failed to add, wallet address required.';
-    $_SESSION["time"]=time();
-    $_SESSION["theme"]="alert-warning";
-    header('location: '.$_SERVER["PHP_SELF"]);
-  } else {
-    $name = test_input($_POST["name"]);
-  }
-  
-  
-   if (empty($_POST["category"])) {
-    $_SESSION["info"]['info']='Failed to add, wallet type required.';
-    $_SESSION["time"]=time();
-    $_SESSION["theme"]="alert-warning";
-    header('location: '.$_SERVER["PHP_SELF"]);
-  }
-  
+
+        if ($name === '') {
+            $_SESSION["info"]['info']='Failed to add, wallet address required.';
+        } elseif ($category === '') {
+            $_SESSION["info"]['info']='Failed to add, wallet type required.';
+        } elseif (!in_array($category, ['Bitcoin', 'Ethereum', 'Tether'], true)) {
+            $_SESSION["info"]['info']='Failed to add, unsupported wallet type.';
+        } elseif (!validate_wallet_address($name, $category)) {
+            $_SESSION["info"]['info']='Failed to add, enter a valid '.$category.' wallet address.';
+        }
+
+        // Never trust the hidden user ID: derive ownership from the logged-in session.
+        $user = !empty($_SESSION['user']) ? get_data($con, 'users', 'username', $_SESSION['user']) : false;
+        $id = $user ? (int) $user['id'] : 0;
+        if (!$id && $_SESSION['info']['info'] === 1) {
+            $_SESSION["info"]['info']='Failed to add wallet, your session has expired.';
+        }
+
   if($_SESSION['info']['info']===1){
       $time=time();
-      $array = array('user'=>$id,'wallet'=>$name,'type'=>$category,'time'=>$time);
-      $insert = insert_data($con, 'wallet', $array);
+      // The PostgreSQL schema quotes the reserved column name "user".
+      $insert = pg_mysqli_query_params(
+          $con,
+          'INSERT INTO wallet ("user", wallet, type, time) VALUES (?, ?, ?, ?)',
+          [$id, $name, $category, $time]
+      );
       if($insert == TRUE){
                 $_SESSION["info"]['info']='Succesful. You have added <strong class="text-capitalize">'.$name.'</strong>';
                 $_SESSION["time"]=time();
@@ -1985,6 +1992,21 @@ function add_wallet($con){
   }
   
     }
+}
+
+function validate_wallet_address($address, $category){
+    $address = trim((string) $address);
+    if ($category === 'Bitcoin') {
+        return (bool) preg_match('/^(?:bc1|[13])[a-zA-HJ-NP-Z0-9]{25,87}$/i', $address);
+    }
+    if ($category === 'Ethereum') {
+        return (bool) preg_match('/^0x[a-fA-F0-9]{40}$/', $address);
+    }
+    if ($category === 'Tether') {
+        // The user-facing Tether option is the TRON (TRC-20) network.
+        return (bool) preg_match('/^T[1-9A-HJ-NP-Za-km-z]{33}$/', $address);
+    }
+    return false;
 }
 
 function getbal($con,$user){
@@ -2983,6 +3005,9 @@ function loop_for_data_two($con,$table,$column,$data,$column2,$data2,$limit){
 }
 
 function loop_for_data($con,$table,$column,$data){
+    if ($table === 'wallet' && $column === 'user') {
+        $column = '"user"';
+    }
     $stmt = pg_mysqli_query_params($con,"SELECT * FROM $table WHERE $column = ? ORDER BY id ASC", [$data]);
     return $stmt;
 }
