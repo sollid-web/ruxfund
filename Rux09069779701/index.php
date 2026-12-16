@@ -5,6 +5,7 @@ include('../includes/functions.php');
 $getadmin=get_data($con,'flow','id',1);
 
 if(isset($_POST["log_ad"])){
+require_csrf();
 $username= test_input($_POST["username"]);
 $password= test_input($_POST["password"]);
 $code= test_input($_POST["code"]);
@@ -14,14 +15,14 @@ if(empty($username) || empty($password)){
  $_SESSION["info"]['info']='Login Failed, invalid input.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]);   
+                header('location: '.$_SERVER["PHP_SELF"]);
 }
 
 if(validate_password($password) === FALSE){
    $_SESSION["info"]['info']='Login Failed, invalid input.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]); 
+                header('location: '.$_SERVER["PHP_SELF"]);
 }
 
 if(strlen($password) < 5){
@@ -42,19 +43,22 @@ if(validate_username($username) === FALSE){
    $_SESSION["info"]['info']='Login Failed, invalid input.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]); 
+                header('location: '.$_SERVER["PHP_SELF"]);
 }
 
 if(!$getadmin || !hash_equals((string) $getadmin['code'], (string) clean_complex_para($code))){
    $_SESSION["info"]['info']= 'Login Failed, invalid security code.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]); 
+                header('location: '.$_SERVER["PHP_SELF"]);
 }
 
 if($_SESSION['info']['info'] === 1){
- 
-	 if($getadmin['username'] === md5($username) && $getadmin['password'] === md5($password)){
+
+	 $username_ok = password_verify($username, (string)$getadmin['username']) || hash_equals((string)$getadmin['username'], md5($username));
+         $password_ok = password_verify($password, (string)$getadmin['password']) || hash_equals((string)$getadmin['password'], md5($password));
+         if($username_ok && $password_ok){
+          if (strlen((string)$getadmin['password']) === 32) { update_data($con, 'flow', ['password'=>password_hash($password, PASSWORD_DEFAULT), 'username'=>password_hash($username, PASSWORD_DEFAULT)], 'id', 1); $getadmin=get_data($con,'flow','id',1); }
 	  session_regenerate_id();
 	  $_SESSION['admin_auth'] = hash('sha256', (string) $getadmin['code'].'|'.(string) $getadmin['password']);
 	  setcookie('rux_admin', admin_session_token($getadmin), [
@@ -67,12 +71,12 @@ if($_SESSION['info']['info'] === 1){
 	  $_SESSION["info"]['info']='Welcome to control panel.';
   $_SESSION["time"]=time();
   $_SESSION["theme"]="alert-success";
-  header('location: flower.php');   
+  header('location: flower.php');
  }else{
   $_SESSION["info"]['info']='Login Failed, invalid input.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]);   
+                header('location: '.$_SERVER["PHP_SELF"]);
  }
 }
 }
@@ -84,17 +88,17 @@ $pagetitle= 'Admin Login';
 <html lang="en">
     <?php include 'includes/head.php';?>
     <body class="fixed-left">
-        
+
         <!-- Begin page -->
         <div id="wrapper">
-            
+
             <div class="m-t-40">
                 <!-- Start content -->
                 <div class="m-t-40">
                     <div class="container">
 
                         <!-- Page-Title -->
-                        
+
 
                         <div class="row m-t-40">
                             <div class="col-md-4"></div>
@@ -104,6 +108,7 @@ $pagetitle= 'Admin Login';
                                     <div class="card-body text-center">
                                         <?php include 'includes/welcome.php';;?>
                                         <form method="post" action="">
+                                            <?php echo csrf_field();?>
                                             <div class="form-group">
                                                 <input type="text" class="form-control" name="username" placeholder="Username">
                                             </div>
@@ -112,7 +117,7 @@ $pagetitle= 'Admin Login';
                                             </div>
                                             <input type="hidden" name="code" value="<?php echo complex_para($getadmin['code'])?>">
                                             <button type="submit" name="log_ad" class="btn btn-primary waves-effect waves-light">Login</button>
-                                            
+
                                         </form>
                                     </div><!-- card-body -->
                                 </div>
@@ -135,18 +140,18 @@ $pagetitle= 'Admin Login';
 
 
                     </div> <!-- container-fluid -->
-                               
+
                 </div> <!-- content -->
 
-                
+
 
             </div>
-            
+
             </div>
         <!-- END wrapper -->
 
         <?php include 'includes/script.php';?>
 
-    
+
     </body>
 </html>

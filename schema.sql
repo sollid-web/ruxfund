@@ -197,8 +197,9 @@ VALUES ('ETH', '0xF753c3fE484c7aC9E32d2a16873bcc0Be79E4902');
 INSERT INTO `sitewallet` (`type`, `address`)
 VALUES ('USDT', 'TG7sFWrG8PnNgGrXmWdK8BFZ178Ljb3knG');
 
-INSERT INTO `flow` (`id`, `username`, `password`, `code`)
-VALUES (1, 'admin', '', 'admin_code')
+-- INSERT INTO `flow` (`id`, `username`, `password`, `code`)
+-- Admin credentials must be provisioned out-of-band; no default credentials are seeded.
+-- VALUES (1, 'admin', '', 'admin_code')
 ON DUPLICATE KEY UPDATE `id` = `id`;
 
 SET FOREIGN_KEY_CHECKS = 1;

@@ -4,8 +4,8 @@ include('../includes/functions.php');
 include 'includes/checkuser.php';
 
 send_money($con);
-if(!isset($_SESSION['name'])){
-    header('location: transfer.php'); 
+if(empty($_SESSION['transfer_intent'])){
+    redirect_and_exit('transfer.php');
 }
 $page = array('id'=>4,'title'=>'Transfer | '.$getuser['username'].' ','bread'=>'<i class="fa fa-exchange"></i> Transfer');
 $pagename = 'Transfer Funds';
@@ -25,10 +25,10 @@ $pagename = 'Transfer Funds';
             <!-- header @s -->
             <?php include 'includes/header.php';?>
             <!-- header @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- content @s -->
             <div class="nk-content nk-content-fluid">
                 <div class="container-xl wide-xl">
@@ -41,7 +41,7 @@ $pagename = 'Transfer Funds';
                                         <h2 class="nk-block-title fw-normal">Transfer Verification</h2>
                                     </div>
                                 </div><!-- .nk-block-head -->
-                                
+
                                 <div class="card card-preview">
                                         <div class="card-inner">
                                             <div class="row">
@@ -51,8 +51,9 @@ $pagename = 'Transfer Funds';
                                                             <ul class="product-tags">
                                                                 <li><a href="#">Transfer</a></li>
                                                             </ul>
-                                                            <h5 class="product-title">You are sending <strong class="product-price text-primary h5">$ <?php echo smart_num($_SESSION['amount']);?></strong> to <strong class="product-price text-primary h5"><?php echo $_SESSION['name'];?></strong>. <br>Are you sure?</h5>
+                                                            <h5 class="product-title">Confirm your transfer and enter the emailed verification code.</h5>
                                                             <br><br><form action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']);?>" method="post">
+                                                    <?php echo csrf_field();?>
                                                     <div class="col-12">
                                     <ul class="align-center flex-wrap flex-sm-nowrap gx-4 gy-2">
                                         <li>
@@ -69,33 +70,33 @@ $pagename = 'Transfer Funds';
                                 </form>
                                                         </div>
                                                     </div>
-                                                    
+
                                                 </div><!-- .col -->
                                             </div>
                                         </div>
                                     </div><!-- .card-preview -->
-                                
-                                
-                                
-                                
-                                
+
+
+
+
+
                             </div><!-- .content-page -->
                         </div>
                     </div>
                 </div>
             </div>
             <!-- content @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- footer @s -->
             <?php include 'includes/footer.php';?>
             <!-- footer @e -->
         </div>
         <!-- wrap @e -->
     </div>
-    
+
     <!-- JavaScript -->
     <?php include 'includes/script.php';?>
     <!-- JavaScript @e -->

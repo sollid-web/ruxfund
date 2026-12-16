@@ -7,87 +7,34 @@ include('../includes/functions.php');
 
 
 $pagetitle = 'KYC Details';
-$kycmain = $_GET['kyc'];
-$kycdetails = get_data($con, 'kyc', 'id', $kycmain);
-$pagetitle22 = get_data($con, 'users', 'id', $kycdetails['userid'])['username'];
-if($kycdetails['status'] == 0){
-                                                           $stat = 'Pending';
-                                                        }else{
-                                                           $stat = 'Approved';
-                                                        }
-
-
-
-
-$approve = $_GET['approve'];
-if(isset($approve)){
-    $useridd = get_data($con, 'kyc', 'id', $approve)['userid'];
-    $array = array('kyc'=>1);
-    $array2 = array('status'=>1);
-    $updateuserkyc = update_data($con, 'users', $array, 'id', $useridd);
-    $updatekyc = update_data($con, 'kyc', $array2, 'id', $approve);
-    if($updateuserkyc != FALSE || $updatekyc != FALSE){
-                $kycuserid = get_data($con, 'kyc', 'id', $approve)['userid'];
-                $idsite = 1;
-                $getsite = get_data($con, 'site', 'id', $idsite);
-                $msg = " Your KYC Application has be verified successfully.<br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.<br><br><b>How do I know this email is from digitalglobalinvest?</b>
-
-The link provided in this email starts with https:// and contain digitalglobalinvest.com so you know it is from us. To contact customer service you can also simply paste the following link into your browser:
-
-https://www.digitalglobalinvest.com/contact.php";
-                $sub = "".$getsite['name']." KYC Application";
-                $sender = $kycuserid;
-                $user = get_data($con, 'users', 'id', $sender);
-                mail_template($getsite, $user, $sub, $msg);
-        $_SESSION["info"]['info']='Success';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-success";
-        header('location: kyc.php');
-    } else {
-        $_SESSION["info"]['info']='KYC Approval failed, Try again*';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'');
-    }
+$kycmain = filter_input(INPUT_GET, 'kyc', FILTER_VALIDATE_INT);
+$kycdetails = $kycmain ? get_data($con, 'kyc', $kycmain) : false;
+if (!$kycdetails) { http_response_code(404); exit('KYC record not found'); }
+$pagetitle22 = htmlspecialchars((string)(get_data($con, 'users', 'id', $kycdetails['userid'])['username'] ?? 'User'), ENT_QUOTES, 'UTF-8');
+$stat = ((int)$kycdetails['status'] === 1) ? 'Approved' : (((int)$kycdetails['status'] === 2) ? 'Rejected' : 'Pending');
+$action = $_POST['kyc_action'] ?? '';
+if ($action !== '') {
+    require_csrf();
+    $id = filter_input(INPUT_POST, 'kyc_id', FILTER_VALIDATE_INT);
+    $row = $id ? get_data($con, 'kyc', $id) : false;
+    if (!$row || !in_array($action, ['approve','reject'], true) || (int)$row['status'] !== 0) { http_response_code(400); exit('Invalid KYC action'); }
+    $new_status = $action === 'approve' ? 1 : 2; $uid=(int)$row['userid'];
+    if (!($con->pdo instanceof PDO)) { http_response_code(503); exit('Database unavailable'); }
+    try { $con->pdo->beginTransaction();
+        $q=$con->pdo->prepare('UPDATE kyc SET status=? WHERE id=? AND status=0'); $q->execute([$new_status,$id]);
+        $q=$con->pdo->prepare('UPDATE users SET kyc=? WHERE id=?'); $q->execute([$new_status,$uid]);
+        $con->pdo->commit();
+    } catch (Throwable $e) { if ($con->pdo->inTransaction()) $con->pdo->rollBack(); error_log('KYC action failure event='.bin2hex(random_bytes(8))); http_response_code(500); exit('KYC action failed'); }
+    $_SESSION['info']['info']='KYC status updated.'; redirect_and_exit('kyc.php');
 }
 
-$reject = $_GET['reject'];
-if(isset($reject)){
-    $useridd = get_data($con, 'kyc', 'id', $reject)['userid'];
-    $array = array('kyc'=>2);
-    $updateuserkyc = update_data($con, 'users', $array, 'id', $useridd);
-    $deletekyc = delete_data($con, 'kyc', 'id', $reject);
-    if($updateuserkyc != FALSE || $deletekyc != FALSE){
-        $kycuseridreject = get_data($con, 'kyc', 'id', $reject)['userid'];
-                $idsite = 1;
-                $getsite = get_data($con, 'site', 'id', $idsite);
-                $msg = " Your KYC Application was rejected, please reapply for KYC Verification.<br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.<br><br><b>How do I know this email is from ".$getsite['name']."?</b>
-
-The link provided in this email starts with https:// and contain ".$getsite['name'].".com so you know it is from us. To contact customer service you can also simply paste the following link into your browser:
-
-https://www.".$getsite['name'].".com/contact.php";
-                $sub = "".$getsite['name']." KYC Application";
-                $sender = $kycuseridreject;
-                $user = get_data($con, 'users', 'id', $sender);
-                mail_template($getsite, $user, $sub, $msg);
-        $_SESSION["info"]['info']='Rejected Successfully';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-success";
-        header('location: kyc.php');
-    } else {
-        $_SESSION["info"]['info']='KYC Approval failed, Try again*';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'');
-    }
-}
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
     <?php include 'includes/head.php';?>
     <body class="fixed-left">
-        
+
         <!-- Begin page -->
         <div id="wrapper">
 
@@ -98,18 +45,18 @@ https://www.".$getsite['name'].".com/contact.php";
             <!-- ========== Left Sidebar Start ========== -->
 
             <?php include 'includes/side-bar.php';?>
-            <!-- Left Sidebar End --> 
+            <!-- Left Sidebar End -->
 
             <!-- ============================================================== -->
             <!-- Start right Content here -->
-            <!-- ============================================================== -->                      
+            <!-- ============================================================== -->
             <div class="content-page">
                 <!-- Start content -->
                 <div class="content">
                     <div class="container-fluid">
 
                         <!-- Page-Title -->
-                        
+
 <?php include 'includes/welcome.php';?>
                         <!-- Start Widget -->
                         <!--Widget-4 -->
@@ -125,28 +72,28 @@ https://www.".$getsite['name'].".com/contact.php";
     <div>
         <h6><small>User KYC Details</small></h6>
         <ul>
-            <li>Name: <?php echo $kycdetails['name'];?></li>
-            <li>Email: <?php echo $kycdetails['email'];?></li>
-            <li>Phone: <?php echo $kycdetails['phone'];?></li>
-            <li>Address: <?php echo $kycdetails['address'];?></li>
-            <li>State: <?php echo $kycdetails['state'];?></li>
-            <li>Country: <?php echo $kycdetails['country'];?></li>
+            <li>Name: <?php echo htmlspecialchars((string)$kycdetails['name'], ENT_QUOTES, 'UTF-8');?></li>
+            <li>Email: <?php echo htmlspecialchars((string)$kycdetails['email'], ENT_QUOTES, 'UTF-8');?></li>
+            <li>Phone: <?php echo htmlspecialchars((string)$kycdetails['phone'], ENT_QUOTES, 'UTF-8');?></li>
+            <li>Address: <?php echo htmlspecialchars((string)$kycdetails['address'], ENT_QUOTES, 'UTF-8');?></li>
+            <li>State: <?php echo htmlspecialchars((string)$kycdetails['state'], ENT_QUOTES, 'UTF-8');?></li>
+            <li>Country: <?php echo htmlspecialchars((string)$kycdetails['country'], ENT_QUOTES, 'UTF-8');?></li>
             <li>Kyc Status: <?php echo $stat;?></li>
         </ul>
         <h4>ID Card</h4>
         <div class="image-area mt-4"><img  src="../user/kycimages/<?php echo $kycdetails['userid'];?>/<?php echo $kycdetails['image'];?>" alt="" class="img-fluid rounded shadow-sm mx-auto d-block"></div>
     </div>
-                                                
+
                                     </div><!-- card-body -->
                                     <div class="col-md-12 text-center">
-            <a href="view-kyc.php?approve=<?php echo $kycdetails['id'];?>" class="btn btn-success text-white btn-md rounded-0 mb-4">Approve</a>
-                      <a href="view-kyc.php?reject=<?php echo $kycdetails['id'];?>" style="background-color: red;" class="btn btn-warning text-white btn-md rounded-0 mb-4">Reject</a>
+            <form method="post" style="display:inline"><?php echo csrf_field();?><input type="hidden" name="kyc_id" value="<?php echo (int)$kycdetails['id'];?>"><button name="kyc_action" value="approve" class="btn btn-success text-white btn-md rounded-0 mb-4">Approve</button></form>
+                      <form method="post" style="display:inline"><?php echo csrf_field();?><input type="hidden" name="kyc_id" value="<?php echo (int)$kycdetails['id'];?>"><button name="kyc_action" value="reject" style="background-color: red;" class="btn btn-warning text-white btn-md rounded-0 mb-4">Reject</button></form>
                   </div>
                                 </div> <!-- card -->
                             </div> <!-- end col -->
                         </div>
                     </div> <!-- container -->
-                               
+
                 </div> <!-- content -->
 
                 <?php include 'includes/footer.php';?>
@@ -158,7 +105,7 @@ https://www.".$getsite['name'].".com/contact.php";
 
 
             <!-- Right Sidebar -->
-            
+
             <!-- /Right-bar -->
 
         </div>
@@ -166,6 +113,6 @@ https://www.".$getsite['name'].".com/contact.php";
 
         <?php include 'includes/script.php';?>
 
-    
+
     </body>
 </html>

@@ -26,17 +26,17 @@ $pagename = 'Transfer Funds';
             <!-- header @s -->
             <?php include 'includes/header.php';?>
             <!-- header @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- content @s -->
             <div class="nk-content nk-content-fluid">
                 <div class="container-xl wide-xl">
                     <div class="nk-content-inner">
                         <div class="nk-content-body">
                             <div class="content-page">
-                                
+
                                 <div class="col-lg-6">
                                             <div class="card card-bordered h-100">
                                                 <div class="card-inner">
@@ -45,6 +45,7 @@ $pagename = 'Transfer Funds';
                                                     </div>
                                                     <?php include 'includes/alert.php';?>
                                                         <form action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']);?>" method="post">
+                                                        <?php echo csrf_field();?>
                                                         <div class="form-group">
                                                             <label class="form-label" for="cf-full-name">Reciever Username</label>
                                                             <input type="text" name="name" class="form-control"  placeholder="">
@@ -53,8 +54,7 @@ $pagename = 'Transfer Funds';
                                                             <label class="form-label" for="cf-full-name">Amount</label>
                                                             <input type="number" name="amount" class="form-control"  placeholder="000.00">
                                                         </div>
-                                                            <input type="text"  class="form-control" name="id"  hidden="" value="<?php echo $getuser['id'];?>" placeholder="">
-                                                           
+
                                                         <div class="form-group">
                                                             <button type="submit" name="transfergo" class="btn btn-lg btn-primary">Transfer</button>
                                                         </div>
@@ -68,17 +68,17 @@ $pagename = 'Transfer Funds';
                 </div>
             </div>
             <!-- content @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- footer @s -->
             <?php include 'includes/footer.php';?>
             <!-- footer @e -->
         </div>
         <!-- wrap @e -->
     </div>
-    
+
     <!-- JavaScript -->
     <?php include 'includes/script.php';?>
     <!-- JavaScript @e -->

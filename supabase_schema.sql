@@ -178,9 +178,18 @@ VALUES ('BTC', 'bc1qqqd02yd8e3zfq8muglr2n50dk99d064p29yctp'), ('ETH', '0xF753c3f
 ON CONFLICT (type) DO NOTHING;
 
 INSERT INTO flow (id, username, password, code)
-VALUES (1, 'admin', '', 'admin_code')
+-- Admin credentials must be provisioned out-of-band; no default credentials are seeded.
+-- VALUES (1, 'admin', '', 'admin_code')
 ON CONFLICT (id) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('site', 'id'), (SELECT max(id) FROM site));
 SELECT setval(pg_get_serial_sequence('fak', 'id'), (SELECT max(id) FROM fak));
 SELECT setval(pg_get_serial_sequence('flow', 'id'), (SELECT max(id) FROM flow));
+
+-- Financial invariants and ownership constraints for existing/fresh deployments.
+ALTER TABLE transaction ADD CONSTRAINT transaction_amount_positive CHECK (amount > 0);
+ALTER TABLE transaction ADD CONSTRAINT transaction_status_valid CHECK (status IN (0,1));
+ALTER TABLE wallet ADD CONSTRAINT wallet_user_positive CHECK ("user" > 0);
+ALTER TABLE kyc ADD CONSTRAINT kyc_user_positive CHECK (userid > 0);
+CREATE UNIQUE INDEX IF NOT EXISTS kyc_one_pending_per_user ON kyc(userid) WHERE status=0;
+CREATE INDEX IF NOT EXISTS transaction_idempotency_idx ON transaction(sender,type,time);

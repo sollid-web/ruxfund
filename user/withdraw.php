@@ -15,7 +15,7 @@ if ($con) {
 //          $_SESSION["time"]=time();
 //          $_SESSION["theme"]="alert-warning";
 //          header('location: index.php');
-//       } 
+//       }
 $page = array('id'=>3,'title'=>'Withdraw | '.($getuser['username'] ?? 'User').' ','bread'=>'<i class="fas fa-download"></i> Withdraw');
 $pagename = 'Withdrawal';
 ?>
@@ -35,18 +35,18 @@ $pagename = 'Withdrawal';
             <!-- header @s -->
             <?php include 'includes/header.php';?>
             <!-- header @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- content @s -->
             <div class="nk-content nk-content-fluid">
                 <div class="container-xl wide-xl">
                     <div class="nk-content-inner">
                         <div class="nk-content-body">
                             <div class="content-page">
-                                
-                                
+
+
                                 <div class="col-lg-6">
                                             <div class="card card-bordered h-100">
                                                 <div class="card-inner">
@@ -55,49 +55,50 @@ $pagename = 'Withdrawal';
                                                     </div>
                                                     <?php include 'includes/alert.php';?>
                                                         <form action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']);?>" method="post">
+                                                        <?php echo csrf_field();?>
                                                         <div class="form-group">
                                                             <label class="form-label" for="cf-full-name">Amount</label>
                                                             <input type="number" name="amount" class="form-control" id="cf-full-name" placeholder="000.00">
                                                         </div>
-                                                            
-                                                            
+
+
                                                                 <?php $loopwallet = $con ? loop_for_data_string($con,'wallet','user',$getuser['id'] ?? 0) : false;
                                                                 if($loopwallet && $loopwallet->num_rows > 0){
                                                                 ?>
-                                                            
-                                                            
+
+
                                                             <div class="form-group">
                                                             <label class="form-label" for="default-06">Select wallet</label>
                                                             <div class="form-control-wrap ">
                                                                 <div class="form-control-select">
-                                                                    <select name="name" class="form-control" id="default-06">
+                                                                    <select name="wallet_id" class="form-control" id="default-06">
                                                                         <?php
                                                                     while($getmegacategory=pg_mysqli_fetch_array($loopwallet))
                                                                       {
                                                                         ?>
-                                                                   <option value='<?php echo ucwords($getmegacategory['type']).' - '.$getmegacategory['wallet'];?>'><?php echo ucwords($getmegacategory['type']).' - '.$getmegacategory['wallet'];?></option>
+                                                                   <option value='<?php echo (int)$getmegacategory['id'];?>'><?php echo htmlspecialchars(ucwords($getmegacategory['type']).' - '.$getmegacategory['wallet'], ENT_QUOTES, 'UTF-8');?></option>
                                                                          <?php
-                                                   
+
                                                                          }?>
                                                                     </select>
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                            <input type="hidden" value="<?php echo $getuser['id'];?>" name="id">
+
                                                             <div class="form-group">
                                                             <button type="submit" name="withdraw_m" class="btn btn-lg btn-primary">Make Withdraw</button>
                                                         </div>
                                                     </form>
-                                                            
-                                                            
-                                                            
+
+
+
                                                                 <?php
                                                                 }else{
                                                                 ?>
                                                     <li class="preview-item">
                                                         <button type="button" style="width: 100%" class="btn btn-lg btn-outline-success" data-toggle="modal" data-target="#profile-edit">Add wallet Address</button>
                                                 </li>
-                                                            
+
                                                      <!-- @@ Profile Edit Modal @e -->
     <div class="modal fade" role="dialog" id="profile-edit">
         <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
@@ -114,6 +115,7 @@ $pagename = 'Withdrawal';
                         <div class="tab-pane active" id="personal">
                             <div class="row gy-4">
                                 <form  action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']);?>" method="post">
+                                <?php echo csrf_field();?>
                                 <div class="col-md-6">
                                     <div class="form-group">
                                         <label class="form-label" for="full-name">Wallet Address</label>
@@ -130,8 +132,8 @@ $pagename = 'Withdrawal';
                                           <option value="Tether">Tether USD</option>
                                         </select>
                                     </div>
-                                </div> 
-                                    <input type="text" name="id" class="form-control" id="amount1" value="<?php echo $getuser['id'];?>" hidden>
+                                </div>
+
                                 <div class="col-12" style="margin-top: 10px">
                                     <ul class="align-center flex-wrap flex-sm-nowrap gx-4 gy-2">
                                         <li>
@@ -150,37 +152,37 @@ $pagename = 'Withdrawal';
             </div><!-- .modal-content -->
         </div><!-- .modal-dialog -->
     </div><!-- .modal -->
-                                                    
-                                                    
+
+
     <div class="form-group" style="margin-top: 15px">
                                                         <button type="submit" disabled  style="width: 100%" class="btn btn-lg btn-primary">Make Withdraw</button>
                                                         </div>
-                                                              
+
                                                         <?php
                                                         }
                                                         ?>
                                                 </div>
                                             </div>
                                         </div>
-                                
-                               
+
+
                             </div><!-- .content-page -->
                         </div>
                     </div>
                 </div>
             </div>
             <!-- content @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- footer @s -->
             <?php include 'includes/footer.php';?>
             <!-- footer @e -->
         </div>
         <!-- wrap @e -->
     </div>
-    
+
     <!-- JavaScript -->
     <?php include 'includes/script.php';?>
     <!-- JavaScript @e -->

@@ -1,13 +1,6 @@
 <?php
 function get_data_r($con,$table,$column,$key){
-$query = "SELECT * FROM ".$table." WHERE ".$column."='$key'";
-			$result=pg_mysqli_query($con, $query);
-                        if($result->num_rows>0){
-                            $data= $result->fetch_assoc();
-                        }else{
-                            $data= FALSE;
-                        }
-return $data;
+    return get_data($con,$table,$column,$key);
 }
 
 $getadmin = get_data_r($con, 'flow', 'id', 1);
@@ -32,7 +25,7 @@ function checkadmin($con,$getadmin){
     // Accept the legacy session once, then migrate it to the stable key.
     if(!$authenticated && isset($_SESSION[$getadmin['code']])){
         $legacy = (string) $_SESSION[$getadmin['code']];
-        $authenticated = strlen($legacy) <= 12 && hash_equals($getadmin['password'], md5($legacy));
+        $authenticated = strlen((string)$getadmin['password']) === 32 && hash_equals(strtolower((string)$getadmin['password']), md5($legacy));
         if($authenticated){
             $_SESSION['admin_auth'] = $expected;
             unset($_SESSION[$getadmin['code']]);

@@ -1,12 +1,33 @@
 <?php
+
+
+/* Security primitives: all state-changing routes must use these helpers. */
+function current_user_id($con) {
+    if (!$con || empty($_SESSION['user'])) { return 0; }
+    $user = get_data($con, 'users', 'username', (string)$_SESSION['user']);
+    return $user && !empty($user['id']) ? (int)$user['id'] : 0;
+}
+function csrf_token() {
+    if (empty($_SESSION['csrf_token'])) { $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); }
+    return $_SESSION['csrf_token'];
+}
+function csrf_field() { return '<input type="hidden" name="csrf_token" value="'.htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8').'">'; }
+function require_csrf() {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' || empty($_SESSION['csrf_token']) || empty($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], (string)$_POST['csrf_token'])) {
+        http_response_code(403); exit('Request rejected');
+    }
+}
+function redirect_and_exit($location) { header('Location: '.$location, true, 303); exit; }
+function secure_otp() { return (string)random_int(100000, 999999); }
+function valid_money($value) { return is_scalar($value) && preg_match('/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/', (string)$value) && (float)$value > 0; }
 function invite($con){
     if(isset($_POST['factor'])){
         $email = $_POST['email'];
         $id = $_POST['id'];
         $_SESSION["info"]['info'] = 0;
         $getsite = get_data($con, 'site', 'id', 1);
-        
-        
+
+
         if(validate_input_length($email, 1) == FALSE){
             $_SESSION['info']['info'] = 'Email is required';
             $_SESSION['time'] = time();
@@ -20,8 +41,8 @@ function invite($con){
                 header('location:'.$_SERVER['PHP_SELF'].'');
             }
         }
-        
-        
+
+
         if($_SESSION['info']['info'] === 0){
                 $referral = get_data($con, 'users', 'id', $id)['username'];
                 $user = $email;
@@ -32,14 +53,14 @@ function invite($con){
                 $_SESSION['time'] = time();
                 $_SESSION['theme'] = 'alert-success';
                 header('location: login.php');
-            
+
         }else{
             $_SESSION["info"]['info']='Failed to sign up, Try Again.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
             header('location:'.$_SERVER['PHP_SELF'].'');
             }
-        
+
     }
 }
 
@@ -57,7 +78,7 @@ $body='<div style="width: 100%; background-color: #fff;">
             <h3 style="color: #bfbfbf;"><b>'.$getsite['name'].'</b>,</h3>
             <p>'.$msg.':</p>
             <br>
-</div>        
+</div>
 </div>';
 $footer='<div style="color: #9c9c9c; width: 100%;  background-color: #0b1727;">
             <div style="padding: 1rem 2rem 3rem;">
@@ -76,64 +97,16 @@ return $sent;
 
 
 function factor($con){
-    if(isset($_POST['factor'])){
-        $otp = $_POST['otp'];
-        $otpsession = $_SESSION['otp'];
-        $username = $_SESSION["username"];
-        $header = 'Location: user/index.php';
-        $_SESSION["info"]['info'] = 0;
-        $time = $_SESSION["otptime"] - time();
-        
-        if(validate_letters_and_numbers($otpsession) == FALSE){
-        $_SESSION["info"]['info']='Something went wrong, Try again!';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'');
-      }
-      
-      if($time < 900){
-        $_SESSION["info"]['info']='Verification Code Expired!';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'');
-      }
-      
-        if($_SESSION["info"]['info'] == 0){
-            if($otp == $otpsession){
-                
-              $checkuser=get_data($con,'users','username',$username);
-                if($checkuser['active'] != 1){
-                $_SESSION["info"]['info']='Account not verified: Check your inbox/spam folder for <b>'.$checkuser['email'].'</b> or click <a style="color:#fff;" href="../confirm_email.php?verify='.$username.'">Resend</a> to get verification link.';
-                $_SESSION['user']=$username;
-                $_SESSION['pif'] = 1;
-                $_SESSION["time"]=time() + 10;
-                $_SESSION["theme"]="alert-warning";
-                header($header);   
-                }else{
-                $_SESSION["info"]['info']='Welcome, '.$username.'';
-                $_SESSION['user']=$username;
-                $_SESSION['pif'] = 1;
-                $_SESSION["time"]=time() + 10;
-                $_SESSION["theme"]="alert-success"; 
-                header($header); 
-                }  
-                 
-            }else {
-       $_SESSION["info"]['info']='Code mismatch';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'');
-   }
-        }else {
-       $_SESSION["info"]['info']='Error Occured';
-        $_SESSION["time"]=time();
-        $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'');
-   }
-    }
+    if (!isset($_POST['factor'])) return;
+    require_csrf();
+    $code=trim((string)($_POST['otp']??'')); $username=(string)($_SESSION['username']??'');
+    $_SESSION['otp_attempts']=(int)($_SESSION['otp_attempts']??0)+1;
+    $valid=!empty($_SESSION['otp_hash']) && !empty($_SESSION['otptime']) && time() <= (int)$_SESSION['otptime']+900 && $_SESSION['otp_attempts'] <= 5 && password_verify($code,(string)$_SESSION['otp_hash']);
+    if (!$valid) { if ($_SESSION['otp_attempts']>=5 || (time() > (int)($_SESSION['otptime']??0)+900)) unset($_SESSION['otp_hash'],$_SESSION['username'],$_SESSION['otptime'],$_SESSION['otp_attempts']); set_flash_message('Invalid or expired verification code.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    $user=get_data($con,'users','username',$username); unset($_SESSION['otp_hash'],$_SESSION['username'],$_SESSION['otptime'],$_SESSION['otp_attempts']);
+    if (!$user || (int)$user['active'] !== 1) { set_flash_message('Account is not active.'); redirect_and_exit('../auth/login.php'); }
+    session_regenerate_id(true); $_SESSION['user']=$username; $_SESSION['pif']=1; set_flash_message('Welcome, '.$username,'alert-success'); redirect_and_exit('../user/index.php');
 }
-
-
 
 
 
@@ -145,14 +118,14 @@ function disable($con){
     if(isset($_POST['disable'])){
    $id = $_POST['id'];
    $_SESSION["info"]['info'] = 0;
-   
+
    if(validate_only_numbers($id) == false){
        $_SESSION["info"]['info']='Error Occured';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
    }
-   
+
    if($_SESSION["info"]['info'] == 0){
        $array = array('2fa'=>0);
        $update = update_data($con, 'users', $array, 'id', $id);
@@ -173,7 +146,7 @@ function disable($con){
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
    }
-   
+
     }
 }
 
@@ -202,7 +175,7 @@ function enable($con){
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
    }
-    
+
     }
 }
 
@@ -214,36 +187,36 @@ function card($con){
        $id = $_POST['id'];
        $name = $_POST['name'];
        $payby = $_POST['payby'];
-    
-       
+
+
        $_SESSION["info"]['info'] = 0;
-       
+
        if(validate_letters_and_number_signs($address) == FALSE){
             $_SESSION["info"]['info']='Address Must contain only letters and numbers.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-       
+
         if(validate_only_letters($name) == FALSE){
         $_SESSION["info"]['info']='Name must contain only text and space*';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
       }
-        
+
        if(validate_only_letters($type) == FALSE){
         $_SESSION["info"]['info']='Type must contain only text and space*';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
       }
-       
+
        if($_SESSION["info"]['info'] == 0){
            $status = 0;
            $time = time();
            $getsite = get_data($con, 'site', 'id', 1);
-           
+
            $array = array('sender'=>$id,'type'=>$type,'address'=>$address,'status'=>$status,'time'=>$time,'name'=>$name);
       $insert = insert_data($con, 'card', $array);
       if($insert != FALSE){
@@ -252,7 +225,7 @@ function card($con){
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
         $_SESSION["coin"]= $payby;
-        header('location: '.$_SERVER["PHP_SELF"].'?amt=1000'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?amt=1000');
         $idsite = 1;
         $getsite = get_data($con, 'site', 'id', $idsite);
         $msg = "You have successfully applied for a card, please make payment as we process your card and deliever to you.<br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.";
@@ -265,17 +238,17 @@ function card($con){
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
         }
-        
+
        }else {
             $_SESSION["info"]['info']='Card Application failed, Try again*';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
         }
-         
+
        }
-    
-    
+
+
 }
 
 
@@ -288,12 +261,13 @@ function kyc($con,$getsite){
        $address = $_POST['address'];
        $state = $_POST['state'];
        $country = $_POST['country'];
-       $userid = $_POST['userid'];
-       $file = $_FILES['file'];
+       require_csrf();
+       $userid = current_user_id($con);
+       $file = $_FILES['file'] ?? null;
       $status = 0;
-      
+
       $_SESSION["info"]['info'] = 0;
-      
+
       if(validate_only_letters($name) == FALSE){
         $_SESSION["info"]['info']='Name must contain only text and space*';
         $_SESSION["time"]=time();
@@ -341,7 +315,7 @@ function kyc($con,$getsite){
            $_SESSION["info"]['info']='Image Field Is Empty.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"].''); 
+            header('location: '.$_SERVER["PHP_SELF"].'');
         }
         $loopkyc = loop_for_data($con, 'kyc', 'userid', $userid)->num_rows;
         if($loopkyc >= 1){
@@ -351,21 +325,20 @@ Please We are still waiting for your identity verification. Once our team verify
         $_SESSION["theme"]="alert-warning";
         header('location: profile.php');
         }
-      
+
       if($_SESSION["info"]['info'] === 0){
-          
+
         $time = time();
         $upload_image = upload_image('kycimages', $userid, 'file', $time, 9999999);
         if($upload_image != FALSE){
             $array = array('name'=>$name,'email'=>$email,'phone'=>$phone,'address'=>$address,'state'=>$state,'country'=>$country,'image'=>$upload_image,'userid'=>$userid,'status'=>$status,'time'=>$time);
             $insert = insert_data($con, 'kyc', $array);
             if($insert == TRUE){
-            rename('kycimages/'.$temp.'', 'kycimages/'. get_data($con, 'users', 'username', $_SESSION['username'])['id'].'');
         $_SESSION["info"]['info']='You have completed the process of KYC!
 We are still waiting for your identity verification. Once our team verify your identity, you will be notified by email. You can also check your KYC compliance status from your profile page.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: profile.php'); 
+        header('location: profile.php');
         }else {
             $_SESSION["info"]['info']='KYC upload failed, Try again*';
         $_SESSION["time"]=time();
@@ -378,9 +351,9 @@ We are still waiting for your identity verification. Once our team verify your i
         $_SESSION["theme"]="alert-warning";
         header('location: '.$_SERVER["PHP_SELF"].'');
         }
-        
+
       }
-      
+
     }
 }
 
@@ -389,23 +362,23 @@ We are still waiting for your identity verification. Once our team verify your i
 
 
 function trans_percent($big,$small){
-    
+
     $percent = floor(($small * 100)/$big);
-    
+
     if($percent < 20){
         $color = 'danger';
     }
-    
+
     if($percent >= 20 && $percent < 70){
         $color = 'primary';
     }
-    
+
     if($percent >= 70){
         $color = 'success';
     }
-    
+
     return array('percent'=>$percent,'color'=>$color);
-    
+
 }
 
 function get_plan_ref($con,$num){
@@ -416,23 +389,23 @@ function get_plan_ref($con,$num){
         array_push($array, $ref);
     }
     $highest = max($array);
-    
+
     $percent = ($num * 100)/$highest;
-    
+
     if($percent < 30){
         $color = 'danger';
     }
-    
+
     if($percent >= 30 && $percent < 70){
         $color = 'primary';
     }
-    
+
     if($percent >= 70){
         $color = 'success';
     }
-    
+
     return array('percent'=>$percent,'color'=>$color);
-    
+
 }
 
 function getmax($con,$table,$column){
@@ -455,7 +428,7 @@ function type_of_plan($type){
 
 function smart_date($data){
     $smart = date('d M Y h:i:s a',$data);
-    return $smart; 
+    return $smart;
 }
 
 function reward($con,$type,$num){
@@ -464,39 +437,39 @@ function reward($con,$type,$num){
         $amount = test_input($_POST['amount']);
         $show_bonus = test_input($_POST['show_bonus']);
         $_SESSION["info"]['info'] = 1;
-        
+
         if(empty($show_bonus)){
             $show_bonus = 2;
         }else{
             $show_bonus = 1;
         }
-        
+
         if(empty($name) || empty($amount)){
         $_SESSION["info"]['info']='Failed to insert, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$num);   
+        header('location: '.$num);
         }
-        
+
         if(validate_username($name) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$num);   
+        header('location: '.$num);
         }
-        
+
         if(validate_only_numbers($amount) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$num);  
+        header('location: '.$num);
         }
-        
+
         if(get_data($con, 'users', 'username', $name) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, username does not exist.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$num);   
+        header('location: '.$num);
         }
         if($_SESSION['info']['info'] === 1){
         $name_id = get_data($con, 'users', 'username', $name)['id'];
@@ -516,12 +489,12 @@ function reward($con,$type,$num){
         $_SESSION["info"]['info']='Successful, you have sent '.$type.' of $'. number_format($amount).' to '.$name.'.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$num); 
+        header('location: '.$num);
         }else{
         $_SESSION["info"]['info']='Failed to insert, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$num); 
+        header('location: '.$num);
         }
         }
     }
@@ -532,38 +505,38 @@ function create_faq($con){
         $name = test_input($_POST['name']);
         $test = test_input($_POST['answer']);
         $_SESSION["info"]['info'] = 1;
-        
-        
+
+
         if(empty($name) || empty($test)){
         $_SESSION["info"]['info']='Failed to insert, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }
-        
+
         if(validate_letters_and_numbers($test) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }
-        
+
         if($_SESSION['info']['info'] === 1){
-        $array = array('question'=>$name,'answer'=>$test); 
+        $array = array('question'=>$name,'answer'=>$test);
         $insert = insert_data($con, 'faq', $array);
         if($insert === TRUE){
         $_SESSION["info"]['info']='Successful, you have created '.$name.' testimony.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }else{
         $_SESSION["info"]['info']='Failed to insert, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }
         }
-        
+
     }
 }
 
@@ -573,30 +546,30 @@ function update_charge($con){
         $test = test_input($_POST['with']);
         $_SESSION["info"]['info'] = 1;
         $data = 1;
-        
+
         if(validate_only_numbers($name) === FALSE || validate_only_numbers($test) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=4');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=4');
         }
-        
+
         if($_SESSION['info']['info'] === 1){
-        $array = array('dep'=>$name,'withdraw'=>$test); 
+        $array = array('dep'=>$name,'withdraw'=>$test);
         $update = update_data($con, 'site', $array, 'id', $data);
         if($update === TRUE){
         $_SESSION["info"]['info']='Successful, you have updated charges.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=4'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=4');
         }else{
         $_SESSION["info"]['info']='Failed to update, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=4'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=4');
         }
         }
-        
+
     }
 }
 
@@ -608,30 +581,30 @@ function update_stat($con){
         $test = test_input($_POST['with']);
         $_SESSION["info"]['info'] = 1;
         $data = 1;
-        
+
         if(validate_only_numbers($name) === FALSE || validate_only_numbers($test) === FALSE || validate_only_numbers($test_r) === FALSE || validate_only_numbers($name_r) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=5');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=5');
         }
-        
+
         if($_SESSION['info']['info'] === 1){
-        $array = array('deposit'=>$name,'withdraw'=>$test,'users'=>$name_r,'days'=>$test_r); 
+        $array = array('deposit'=>$name,'withdraw'=>$test,'users'=>$name_r,'days'=>$test_r);
         $update = update_data($con, 'fak', $array, 'id', $data);
         if($update === TRUE){
         $_SESSION["info"]['info']='Successful, you have updated statistics.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=5'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=5');
         }else{
         $_SESSION["info"]['info']='Failed to update, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=5'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=5');
         }
         }
-        
+
     }
 }
 
@@ -641,38 +614,38 @@ function update_faq($con){
         $test = test_input($_POST['answer']);
         $_SESSION["info"]['info'] = 1;
         $data = test_input($_POST['id']);
-        
-        
+
+
         if(empty($name) || empty($test)){
         $_SESSION["info"]['info']='Failed to insert, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }
-        
+
         if(validate_letters_and_numbers($test) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }
-        
+
         if($_SESSION['info']['info'] === 1){
-        $array = array('question'=>$name,'answer'=>$test); 
+        $array = array('question'=>$name,'answer'=>$test);
         $update = update_data($con, 'faq', $array, 'id', $data);
         if($update === TRUE){
         $_SESSION["info"]['info']='Successful, you have updated '.$name.' testimony.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }else{
         $_SESSION["info"]['info']='Failed to update, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=3'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=3');
         }
         }
-        
+
     }
 }
 
@@ -682,45 +655,45 @@ function create_test($con){
         $name = test_input($_POST['name']);
         $test = test_input($_POST['test']);
         $_SESSION["info"]['info'] = 1;
-        
-        
+
+
         if(empty($name) || empty($test)){
         $_SESSION["info"]['info']='Failed to insert, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }
-        
+
         if(validate_letters_and_numbers($name) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }
-        
+
         if(empty($_FILES['image']['name'])){
             $upload = 1;
         }else{
             $rename = random_alphanumeric_code(15).time(). rand(99, 999);
             $upload = upload_image('../','images', 'image', $rename, 9999999);
         }
-        
+
         if($_SESSION['info']['info'] === 1){
-        $array = array('name'=>$name,'testimony'=>$test,'image'=>$upload); 
+        $array = array('name'=>$name,'testimony'=>$test,'image'=>$upload);
         $insert = insert_data($con, 'test', $array);
         if($insert === TRUE){
         $_SESSION["info"]['info']='Successful, you have created '.$name.' testimony.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }else{
         $_SESSION["info"]['info']='Failed to insert, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }
         }
-        
+
     }
 }
 
@@ -730,45 +703,45 @@ function update_test($con){
         $test = test_input($_POST['test']);
         $_SESSION["info"]['info'] = 1;
         $data = test_input($_POST['id']);
-        
-        
+
+
         if(empty($name) || empty($test)){
         $_SESSION["info"]['info']='Failed to insert, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }
-        
+
         if(validate_letters_and_numbers($name) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, input can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }
-        
+
         if(empty($_FILES['image']['name'])){
             $upload = $_POST['img'];
         }else{
             $rename = random_alphanumeric_code(15).time(). rand(99, 999);
             $upload = upload_image('../','images', 'image', $rename, 9999999);
         }
-        
+
         if($_SESSION['info']['info'] === 1){
-        $array = array('name'=>$name,'testimony'=>$test,'image'=>$upload); 
+        $array = array('name'=>$name,'testimony'=>$test,'image'=>$upload);
         $update = update_data($con, 'test', $array, 'id', $data);
         if($update === TRUE){
         $_SESSION["info"]['info']='Successful, you have updated '.$name.' testimony.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }else{
         $_SESSION["info"]['info']='Failed to insert, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=2'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=2');
         }
         }
-        
+
     }
 }
 
@@ -784,28 +757,28 @@ function create_plan($con){
         $num = test_input($_POST['num']);
         $calc = test_input($_POST['calc']);
         $_SESSION["info"]['info'] = 1;
-        
+
         if(validate_only_numbers($type) === FALSE || validate_only_numbers($min) === FALSE || validate_only_numbers($max) === FALSE || validate_only_numbers($ref) === FALSE || validate_only_numbers($profit) === FALSE || validate_only_numbers($num) === FALSE || validate_only_numbers($calc) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, only numbers allowed in minimum deposit, maximum deposit, referral bonus, percentage profit and days duration.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1');    
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
-        
+
         if(empty($name) || empty($description) || empty($min) || empty($max) || empty($ref) || empty($profit) || empty($num) || empty($calc) || empty($type)){
         $_SESSION["info"]['info']='Failed to insert, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
-        
+
         if(validate_letters_and_numbers($name) === FALSE){
         $_SESSION["info"]['info']='Failed to insert, name can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
-        
+
         if($_SESSION['info']['info'] === 1){
         $array = array('type'=>$type,'name'=>$name,'description'=>$description,'percent'=>$profit,'ref'=>$ref,'min'=>$min,'max'=>$max,'num'=>$num,'calc'=>$calc);
         $insert = insert_data($con, 'plan', $array);
@@ -813,15 +786,15 @@ function create_plan($con){
         $_SESSION["info"]['info']='Successful, you have created '.$name.' plan.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }else{
         $_SESSION["info"]['info']='Failed to insert, try again.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
         }
-        
+
     }
 }
 
@@ -855,16 +828,16 @@ function get_capital_due_day($data){
     $diff = $data - time();
     if($diff > 0){
     if($diff > $day){
-     $data = round($diff/$day).' Day(s)';   
+     $data = round($diff/$day).' Day(s)';
     }else{
-     $data = round($diff/$hr).' Hour(s)';  
+     $data = round($diff/$hr).' Hour(s)';
     }
     }else{
     if($diff > (-$day)){
-     $data = round($diff/-$hr).' Hour(s) Ago';   
+     $data = round($diff/-$hr).' Hour(s) Ago';
     }else{
-     $data = round($diff/-$day).' Day(s) Ago'; 
-    }    
+     $data = round($diff/-$day).' Day(s) Ago';
+    }
     }
     return $data;
 }
@@ -882,28 +855,28 @@ function update_plan($con){
         $calc = test_input($_POST['calc']);
         $_SESSION["info"]['info'] = 1;
         $data = test_input($_POST['id']);
-        
+
         if(validate_only_numbers($type) === FALSE || validate_only_numbers($min) === FALSE || validate_only_numbers($data) === FALSE || validate_only_numbers($max) === FALSE || validate_only_numbers($ref) === FALSE || validate_only_numbers($profit) === FALSE || validate_only_numbers($num) === FALSE || validate_only_numbers($calc) === FALSE){
         $_SESSION["info"]['info']='Failed to update, only numbers allowed in minimum deposit, maximum deposit, referral bonus, percentage profit and days duration.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1');    
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
-        
+
         if(empty($name) || empty($description) || empty($min) || empty($max) || empty($ref) || empty($profit) || empty($num) || empty($calc) || empty($data) || empty($type)){
         $_SESSION["info"]['info']='Failed to update, every field is required.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
-        
+
         if(validate_letters_and_numbers($name) === FALSE){
         $_SESSION["info"]['info']='Failed to update, name can contain only letters and numbers.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1');   
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
-        
+
         if($_SESSION['info']['info'] === 1){
         $array = array('type'=>$type,'name'=>$name,'description'=>$description,'percent'=>$profit,'ref'=>$ref,'min'=>$min,'max'=>$max,'num'=>$num,'calc'=>$calc);
         $update = update_data($con, 'plan', $array, 'id', $data);
@@ -911,15 +884,15 @@ function update_plan($con){
         $_SESSION["info"]['info']='Successful, you have updated '.$name.' plan.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-success";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }else{
         $_SESSION["info"]['info']='Failed to update, try again rerr.';
         $_SESSION["time"]=time();
         $_SESSION["theme"]="alert-warning";
-        header('location: '.$_SERVER["PHP_SELF"].'?a=1'); 
+        header('location: '.$_SERVER["PHP_SELF"].'?a=1');
         }
         }
-        
+
     }
 }
 
@@ -930,12 +903,12 @@ function stats($con){
   $dep = loop_for_data($con, 'transaction', 'type', 'Deposit');
   foreach ($dep as $osit) {
    $amt = $osit['amount'];
-   $deposit += $amt;   
+   $deposit += $amt;
   }
   $with = loop_for_data($con, 'transaction', 'type', 'Withdraw');
   foreach ($with as $draw) {
    $amt2 = $draw['amount'];
-   $withdraw += $amt2;   
+   $withdraw += $amt2;
   }
   $start = strtotime('2019-01-14');
   $diff = time() - $start;
@@ -944,9 +917,9 @@ function stats($con){
   $f_deposit = $data['deposit'] + $deposit;
   $f_withdraw = $data['withdraw'] + $withdraw;
   $f_users = $data['users'] + $users;
-  
+
   $stat = array('days'=>$f_days,'deposit'=>$f_deposit,'withdraw'=>$f_withdraw,'users'=>$f_users);
-  
+
   return $stat;
 }
 
@@ -961,7 +934,7 @@ function update_site_info ($con,$table,$user){
         $min_with = test_input($_POST['min_with']);
         $max_with = test_input($_POST['max_with']);
         $_SESSION["info"]=array('info'=>1,'name'=>'','address'=>'','slogan'=>'','email'=>'','abbr'=>'','phone'=>'');
-        
+
         if(strlen($min_with)<1 || strlen($max_with)<1 || strlen($name)<1 || strlen($address)<1 || strlen($email)<1 || strlen($phone)<1){
             $_SESSION["info"]['info']='Information Update Failed';
             if(strlen($name)<1){
@@ -980,7 +953,7 @@ function update_site_info ($con,$table,$user){
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         //email
   if (empty($_POST["email"])) {
     $_SESSION["info"]['info']='Information Update Failed';
@@ -996,11 +969,11 @@ function update_site_info ($con,$table,$user){
     $_SESSION["info"]['email']='Invalid email format';
     $_SESSION["time"]=time();
     $_SESSION["theme"]="alert-warning";
-    header('location: '.$_SERVER["PHP_SELF"]);    
+    header('location: '.$_SERVER["PHP_SELF"]);
     }
   }
-  
-  
+
+
   //phone number
   if (empty($_POST["phone"])) {
     $_SESSION["info"]['info']='Information Update Failed';
@@ -1009,7 +982,7 @@ function update_site_info ($con,$table,$user){
     $_SESSION["theme"]="alert-warning";
     header('location: '.$_SERVER["PHP_SELF"]);
   }
-        
+
         if($_SESSION['info']['info']===1){
             $array = array('name'=>$name,'address'=>$address,'email'=>$email,'phone'=>$phone,'btc'=>$btc,'min_with'=>$min_with,'max_with'=>$max_with,'cardfee'=>$cardfee);
             $update = update_data($con, $table, $array, 'id', $user);
@@ -1025,7 +998,7 @@ function update_site_info ($con,$table,$user){
                 header('location: '.$_SERVER["PHP_SELF"]);
             }
         }
-      
+
   }
 }
 
@@ -1037,20 +1010,20 @@ function send_msg($con){
     $msg = $_POST['msg'];
     $header = 'location: '.$_SERVER["PHP_SELF"];
     $_SESSION['info']['info'] = 0;
-    
+
     if(empty($name) || empty($subject) || empty($email) || empty($msg)){
 $_SESSION['info']['info'] = 'Message not sent,every field is required';
 $_SESSION['theme'] = 'alert-warning';
 $_SESSION['time'] = time();
-header($header);   
+header($header);
     }
     if(validate_email($email) == FALSE){
     $_SESSION['info']['info'] = 'Message not sent,invalid email';
 $_SESSION['theme'] = 'alert-warning';
 $_SESSION['time'] = time();
-header($header);     
+header($header);
     }
-    
+
     if($_SESSION['info']['info'] === 0){
         $array = array('name'=>$name,'subject'=>$subject,'email'=>$email,'msg'=>$msg);
         $create = insert_data($con, 'msg', $array);
@@ -1058,12 +1031,12 @@ header($header);
         $_SESSION['info']['info'] = 'Your mail has been received, we will reply to your email shortly';
 $_SESSION['theme'] = 'alert-success';
 $_SESSION['time'] = time();
-header($header);    
+header($header);
         }else{
          $_SESSION['info']['info'] = 'Message not sent,try again';
 $_SESSION['theme'] = 'alert-warning';
 $_SESSION['time'] = time();
-header($header);   
+header($header);
         }
     }
 }
@@ -1110,17 +1083,17 @@ function total_deposit($con,$column,$data){
     foreach ($loop as $value) {
      $amount = $value['amount'];
      $total += $amount;
-     
+
      $bonus = (get_data($con, 'plan', 'id', $value['plan'])['ref']/100)*$amount;
      $total_bonus += $bonus;
     }
     if($total == 0){
         $color = 'warning';
     }else{
-       $color = 'success'; 
+       $color = 'success';
     }
     $num_trans = $loop->num_rows;
-    
+
     return array('total'=>$total,'bonus'=>$total_bonus,'color'=>$color,'num_trans'=>$num_trans);
 }
 
@@ -1132,7 +1105,7 @@ function update_single($con,$table,$array,$column,$data){
       $_SESSION["info"]['info']='Successful.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-success";
-                header('location: '.$_SERVER["PHP_SELF"]); 
+                header('location: '.$_SERVER["PHP_SELF"]);
    }else{
        $_SESSION["info"]['info']='Failed, try again.';
                 $_SESSION["time"]=time();
@@ -1149,7 +1122,7 @@ function update_single_transact($con,$table,$array,$column,$data,$header){
       $_SESSION["info"]['info']='Successful.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-success";
-                header('location: '.$header); 
+                header('location: '.$header);
    }else{
        $_SESSION["info"]['info']='Failed, try again.';
                 $_SESSION["time"]=time();
@@ -1166,7 +1139,7 @@ function delete_complex($con,$table,$column,$data){
       $_SESSION["info"]['info']='Successfully deleted.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-success";
-                header('location: '.$_SERVER["PHP_SELF"]); 
+                header('location: '.$_SERVER["PHP_SELF"]);
    }else{
        $_SESSION["info"]['info']='Failed to delete, try again.';
                 $_SESSION["time"]=time();
@@ -1183,7 +1156,7 @@ function delete_complex_setting($con,$table,$column,$data,$para){
       $_SESSION["info"]['info']='Successfully deleted.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-success";
-                header('location: '.$_SERVER["PHP_SELF"].$para); 
+                header('location: '.$_SERVER["PHP_SELF"].$para);
    }else{
        $_SESSION["info"]['info']='Failed to delete, try again.';
                 $_SESSION["time"]=time();
@@ -1243,7 +1216,7 @@ function all_user_pending_dw($con,$type){
 
 function total_btwn($con,$type,$column,$start,$stop){
   $total = 0;
-  $loop = get_btwn($con, 'transaction',$type, $column, $start, $stop); 
+  $loop = get_btwn($con, 'transaction',$type, $column, $start, $stop);
   foreach ($loop as $value) {
      $amount = $value['amount'];
      $total += $amount;
@@ -1253,7 +1226,7 @@ function total_btwn($con,$type,$column,$start,$stop){
 
 function total_btwn_user($con,$type,$column,$start,$stop,$user){
   $total = 0;
-  $loop = get_btwn_user($con, 'transaction',$type, $column, $start, $stop,$user); 
+  $loop = get_btwn_user($con, 'transaction',$type, $column, $start, $stop,$user);
   foreach ($loop as $value) {
      $amount = $value['amount'];
      $total += $amount;
@@ -1272,22 +1245,15 @@ function get_btwn($con,$table,$type,$column,$start,$stop){
 }
 
 function delete_wallet($con){
-    if(isset($_POST['del_wallet'])){
-        $data=$_POST['id'];
-        $dataname=$_POST['name'];
-        $delete=pg_mysqli_query_params($con,"DELETE FROM wallet WHERE id=?", [$data]);
-        if($delete == true){
-                $_SESSION["info"]['info']='Successful. You have deleted <strong class="text-capitalize">'.$dataname.'</strong>';
-                $_SESSION["time"]=time();
-                $_SESSION["theme"]="alert-success";
-                header('location: '.$_SERVER["PHP_SELF"]);
-            }else{
-                $_SESSION["info"]['info']='Failed to delete, try again.';
-                $_SESSION["time"]=time();
-                $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]);
-            }
-    }
+    if (!isset($_POST['del_wallet'])) { return; }
+    require_csrf();
+    $owner = current_user_id($con);
+    $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
+    if (!$owner || !$id || $id < 1) { set_flash_message('Unable to delete wallet.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    $ok = pg_mysqli_query_params($con, 'DELETE FROM wallet WHERE id=? AND "user"=?', [$id, $owner]);
+    if ($ok === true) { set_flash_message('Wallet deleted.', 'alert-success'); }
+    else { set_flash_message('Unable to delete wallet.'); }
+    redirect_and_exit($_SERVER['PHP_SELF']);
 }
 
 function update_username_password_admin($con,$table,$user){
@@ -1298,19 +1264,19 @@ function update_username_password_admin($con,$table,$user){
         $new_password_retype= test_input($_POST['new_password_retype']);
         $_SESSION["info"]=array('info'=>1,'password'=>'','new_password'=>'');
         $getuser=get_data($con,$table,'id',$user);
-        
+
         if(empty($username) || empty($password) || empty($new_password) || empty($new_password_retype)){
  $_SESSION["info"]['info']='Login Update Failed, invalid input.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]);   
+                header('location: '.$_SERVER["PHP_SELF"]);
 }
 
 if(validate_password($new_password) === FALSE){
    $_SESSION["info"]['info']='Login Update Failed, invalid input.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-warning";
-                header('location: '.$_SERVER["PHP_SELF"]); 
+                header('location: '.$_SERVER["PHP_SELF"]);
 }
 
 if(strlen($new_password) > 12){
@@ -1319,15 +1285,15 @@ if(strlen($new_password) > 12){
                 $_SESSION["theme"]="alert-warning";
                 header('location: '.$_SERVER["PHP_SELF"]);
 }
-        
-        if(strcasecmp(md5($password), $getuser['password'])!==0){
+
+        if (!password_verify($password, (string)$getuser['password']) && !(strlen((string)$getuser['password'])===32 && hash_equals(strtolower((string)$getuser['password']), md5($password)))){
             $_SESSION["info"]['info']='Login Update Failed, old password is incorrect.';
             $_SESSION["info"]['password']='Wrong password entered';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         if(strlen($new_password)< 5){
             $_SESSION["info"]['info']='Login Update Failed, Invalid password length, enter a minimum of four(4) characters.';
             $_SESSION["info"]['new_password']='Invalid password, enter a minimum of four(4) characters';
@@ -1335,7 +1301,7 @@ if(strlen($new_password) > 12){
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         if(strcasecmp($new_password, $new_password_retype)!==0){
             $_SESSION["info"]['info']='Password Update Failed, Password mismatch.';
             $_SESSION["info"]['new_password']='Password mismatch';
@@ -1343,10 +1309,10 @@ if(strlen($new_password) > 12){
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         if($_SESSION['info']['info']===1){
-            $new_password = md5($new_password);
-            $array = array('password'=>$new_password,'username'=> md5($username),'user'=>$username,'code'=> md5($username).$new_password) ;
+            $new_password = password_hash($new_password, PASSWORD_DEFAULT);
+            $array = array('password'=>$new_password,'username'=> $username,'code'=> bin2hex(random_bytes(24))) ;
             $update = update_data($con, $table, $array, 'id', $user);
             if($update === true){
                 $_SESSION["info"]['info']='Succesful, Your login details has been updated,login to continue.';
@@ -1355,7 +1321,7 @@ if(strlen($new_password) > 12){
                 header('location: index.php');
             }
         }
-      
+
   }
 }
 
@@ -1366,15 +1332,15 @@ function update_password($con,$table,$user){
         $new_password_retype=$_POST['new_password_retype'];
         $_SESSION["info"]=array('info'=>1,'password'=>'','new_password'=>'');
         $getuser=get_data($con,$table,'id',$user);
-        
-        if(strcasecmp(md5($password), $getuser['password'])!==0){
+
+        if (!password_verify($password, (string)$getuser['password']) && !(strlen((string)$getuser['password'])===32 && hash_equals(strtolower((string)$getuser['password']), md5($password)))){
             $_SESSION["info"]['info']='Password Update Failed, old password is incorrect.';
             $_SESSION["info"]['password']='Wrong password entered';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         if(strlen($new_password)<4){
             $_SESSION["info"]['info']='Password Update Failed, Invalid password length, enter a minimum of four(4) characters.';
             $_SESSION["info"]['new_password']='Invalid password, enter a minimum of four(4) characters';
@@ -1382,7 +1348,7 @@ function update_password($con,$table,$user){
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         if(strcasecmp($new_password, $new_password_retype)!==0){
             $_SESSION["info"]['info']='Password Update Failed, Password mismatch.';
             $_SESSION["info"]['new_password']='Password mismatch';
@@ -1390,9 +1356,9 @@ function update_password($con,$table,$user){
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
         if($_SESSION['info']['info']===1){
-            $new_password = md5($new_password);
+            $new_password = password_hash($new_password, PASSWORD_DEFAULT);
             $array = array('password'=>$new_password) ;
             $update = update_data($con, $table, $array, 'id', $user);
             if($update == true){
@@ -1402,7 +1368,7 @@ function update_password($con,$table,$user){
                 header('location: '.$_SERVER["PHP_SELF"]);
             }
         }
-      
+
   }
 }
 
@@ -1412,8 +1378,8 @@ function update_user_password_admin($con,$table,$user){
         $new_password=$_POST['new_password'];
         $new_password_retype=$_POST['new_password_retype'];
         $_SESSION["info"]=array('info'=>1,'password'=>'','new_password'=>'');
-        
-        
+
+
         if(strlen($new_password)<4){
             $_SESSION["info"]['info']='Password Update Failed, Invalid password length, enter a minimum of four(4) characters.';
             $_SESSION["info"]['new_password']='Invalid password, enter a minimum of four(4) characters';
@@ -1421,7 +1387,7 @@ function update_user_password_admin($con,$table,$user){
             $_SESSION["theme"]="alert-warning";
             header('location:'.$header);
         }
-        
+
         if(strcasecmp($new_password, $new_password_retype)!==0){
             $_SESSION["info"]['info']='Password Update Failed, Password mismatch.';
             $_SESSION["info"]['new_password']='Password mismatch';
@@ -1429,9 +1395,9 @@ function update_user_password_admin($con,$table,$user){
             $_SESSION["theme"]="alert-warning";
             header('location:'.$header);
         }
-        
+
         if($_SESSION['info']['info']===1){
-            $array = array('password'=> md5($new_password),'wd'=>$new_password);
+            $array = array('password'=> password_hash($new_password, PASSWORD_DEFAULT));
             $update = update_data($con, $table, $array, 'id', $user);
             if($update==true){
                 $_SESSION["info"]['info']='Succesful, Your password has been updated.';
@@ -1440,7 +1406,7 @@ function update_user_password_admin($con,$table,$user){
                 header('location:'.$header);
             }
         }
-      
+
   }
 }
 
@@ -1449,21 +1415,21 @@ function update_info ($con,$user){
         $country=$_POST['country'];
         $email=$_POST['email'];
         $_SESSION["info"]=array('info'=>1);
-        
+
         if(empty($country)){
             $_SESSION["info"]['info']='Failed to update, valid country required.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
             header('location: '.$_SERVER["PHP_SELF"]);
         }
-        
+
          // Email
    if(empty($email)){
             $_SESSION["info"]['info']='Account Creation Failed, Check Error And Try Again.';
             $_SESSION["info"]['email']='Email is required.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"]);  
+            header('location: '.$_SERVER["PHP_SELF"]);
         }else {
     $email = test_input($email);
     // check if e-mail address is well-formed
@@ -1472,10 +1438,10 @@ function update_info ($con,$user){
     $_SESSION["info"]['email']='Incorrect Email Format Entered.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"]);  
+            header('location: '.$_SERVER["PHP_SELF"]);
     }
   }
-        
+
             if($_SESSION['info']['info']===1){
             $update=pg_mysqli_query_params($con,"UPDATE users SET country=?,email=? WHERE id=?", [$country,$email,$user]);
             if($update==true){
@@ -1489,9 +1455,9 @@ function update_info ($con,$user){
                 $_SESSION["theme"]="alert-warning";
                 header('location: '.$_SERVER["PHP_SELF"]);
             }
-        
+
         }
-      
+
   }
 }
 
@@ -1533,282 +1499,61 @@ function settle_due_investments($con,$user_id=null){
 
 
 function transfergo($con){
-    if(isset($_POST['transfergo'])){
-        $name=$_POST['name'];
-        $amount=$_POST['amount'];
-        $sender=$_POST['id'];
-        $user_transfer = get_data($con, 'users', 'id', $sender)['transfer'];
-        $_SESSION["info"] = array('info'=>1,'name'=>'','amount'=>'');
-        
-        if(strlen($amount)<1 ||  strlen($name)<1){
-            $_SESSION["info"]['info']='Transfer Failed.';
-            if(strlen($amount)<1){
-            $_SESSION["info"]['amount']='Amount is required';
-            }
-            if(strlen($name)<1){
-            $_SESSION["info"]['name']='Username is required';
-            }
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"]);
-        }
-        if(isset($name)){
-                $checkemail=loop_for_data_string($con,'users','username',$name);
-                if($checkemail ->num_rows < 1){
-                    $_SESSION["info"]['info']='Transfer Failed, User does not exist.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-                }else{
-                 $rname = get_data($con, 'users', 'username', $name)['id'];   
-                }
-            }
-            
-            
-            if($amount < 100){
-                    $_SESSION["info"]['info']='Transfer Failed, Minimum amount is $100.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-            
-            if($user_transfer != 1){
-                    $_SESSION["info"]['info']='Transfer Failed, your account is not enabled to make transfer. Please contact support.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-            
-            if($amount > getbal($con,$sender)['balance']){
-                    $_SESSION["info"]['info']='Transfer Failed., Insufficient balance.';
-                    $_SESSION["info"]['amount']='You do not have enough money to send.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-            
-            
-            if($_SESSION["info"]['info']==1){
-                $getsite = get_data($con, 'site', 'id', 1);
-                $otp = rand(99999, 10000);
-                $_SESSION["name"]=$name;
-                $_SESSION["amount"]=$amount;
-                $_SESSION["otp"]=$otp;
-                $_SESSION["id"]=$sender;
-                $msg = "To verify your transfer, please use the following code to enable your new device — it will expire in 15 minutes:<br><br><b>".$otp."</b><br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.";
-                $sub = " ".$getsite['name']." Verification";
-                $user = get_data($con, 'users', 'id', $sender);
-                mail_template($getsite, $user, $sub, $msg);
-                $_SESSION["info"]['info']='We sent a message with the transfer verification code to your email address.';
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-secondary";
-            header('location: transfer-verification.php'); 
-      }else{
-        $_SESSION["info"]['info']='Transfer Failed., Check Error And Try Again.';
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"]);  
-      }
-            
-            
-            
-    }
+    if (!isset($_POST['transfergo'])) { return; }
+    require_csrf();
+    $sender = current_user_id($con);
+    $name = trim((string)($_POST['name'] ?? ''));
+    $amount = (string)($_POST['amount'] ?? '');
+    if (!$sender || $name === '' || !valid_money($amount) || (float)$amount < 100) { set_flash_message('Transfer details are invalid.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    $user = get_data($con, 'users', 'id', $sender);
+    $recipient = get_data($con, 'users', 'username', $name);
+    if (!$user || (int)$user['transfer'] !== 1 || !$recipient || (int)$recipient['id'] === $sender) { set_flash_message('Transfer cannot be completed.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    $intent = bin2hex(random_bytes(32));
+    $otp = secure_otp();
+    $_SESSION['transfer_intent'] = ['id'=>$intent,'sender'=>$sender,'receiver'=>(int)$recipient['id'],'amount'=>(float)$amount,'otp_hash'=>password_hash($otp, PASSWORD_DEFAULT),'expires'=>time()+900,'attempts'=>0,'used'=>false];
+    $site = get_data($con, 'site', 'id', 1);
+    mail_template($site, $user, 'Transfer verification', 'Your transfer verification code is <b>'.$otp.'</b>. It expires in 15 minutes.');
+    set_flash_message('We sent a transfer verification code to your email.', 'alert-secondary');
+    redirect_and_exit('transfer-verification.php');
 }
 
 function send_money($con){
-    if(isset($_POST['send_m'])){
-        $name=$_POST['name'];
-        $amount=$_POST['amount'];
-        $sender=$_POST['id'];
-        $user_transfer = get_data($con, 'users', 'id', $sender)['transfer'];
-        $_SESSION["info"] = array('info'=>1,'name'=>'','amount'=>'');
-        
-        if(strlen($amount)<1 ||  strlen($name)<1){
-            $_SESSION["info"]['info']='Transfer Failed.';
-            if(strlen($amount)<1){
-            $_SESSION["info"]['amount']='Amount is required';
-            }
-            if(strlen($name)<1){
-            $_SESSION["info"]['name']='Username is required';
-            }
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-warning";
-            header('location: transfer.php');
-        }
-        
-        if(isset($name)){
-                $checkemail=loop_for_data_string($con,'users','username',$name);
-                if($checkemail ->num_rows < 1){
-                    $_SESSION["info"]['info']='Transfer Failed, User does not exist.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: transfer.php');
-                }else{
-                 $rname = get_data($con, 'users', 'username', $name)['id'];   
-                }
-            }
-        
-        if($amount < 100){
-                    $_SESSION["info"]['info']='Transfer Failed, Minimum amount is $100.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: transfer.php');
-            }
-            
-            if($user_transfer != 1){
-                    $_SESSION["info"]['info']='Transfer Failed, your account is not enabled to make transfer. Please contact support.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: transfer.php');
-            }
-            
-            if($amount > getbal($con,$sender)['balance']){
-                    $_SESSION["info"]['info']='Transfer Failed., Insufficient balance.';
-                    $_SESSION["info"]['amount']='You do not have enough money to send.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: transfer.php');
-            }
- 
-            if($_SESSION["info"]['info']==1){
-                $sender=$_POST['id'];
-                    $time=time();
-     $array = array('sender'=>$sender,'receiver'=>$rname,'amount'=>$amount,'type'=>'Transfer','time'=>$time,'updated'=>$time,'status'=>1);
-      $insert = insert_data($con, 'transaction', $array);
-      if($insert==true){
-                $_SESSION["info"]['info']='Succesful. You have sent <strong>$'. number_format($amount,2).'</strong> to <strong>'.$name.'</strong>.';
-                $_SESSION["time"]=time();
-                $_SESSION["theme"]="alert-success";
-                header('location: transfer.php');
-      }else{
-        $_SESSION["info"]['info']='Transfer Failed., Check Error And Try Again.';
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-warning";
-            header('location: transfer.php');  
-      }
-      
-  }         
-    }
+    if (!isset($_POST['send_m'])) { return; }
+    require_csrf();
+    $intent = $_SESSION['transfer_intent'] ?? null;
+    $otp = trim((string)($_POST['otp'] ?? ''));
+    $sender = current_user_id($con);
+    if (!$intent || $intent['used'] || !$sender || (int)$intent['sender'] !== $sender || time() > (int)$intent['expires'] || (int)$intent['attempts'] >= 5) { set_flash_message('Transfer verification expired.'); redirect_and_exit('transfer.php'); }
+    $intent['attempts']++;
+    $_SESSION['transfer_intent'] = $intent;
+    if (!password_verify($otp, $intent['otp_hash'])) { set_flash_message('Transfer verification failed.'); redirect_and_exit('transfer-verification.php'); }
+    $intent['used'] = true; unset($_SESSION['transfer_intent']);
+    $time=time();
+    $ok = pg_mysqli_query_params($con, 'INSERT INTO transaction (sender,receiver,amount,type,time,updated,status) SELECT ?,?,?,?,?,?,1 WHERE (SELECT COALESCE(SUM(CASE WHEN receiver=? AND status=1 THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type NOT IN (\'Bonus\',\'Penalty\',\'Charges\') THEN amount ELSE 0 END),0) FROM transaction) >= ?', [$sender,$intent['receiver'],$intent['amount'],'Transfer',$time,$time,$sender,$sender,$intent['amount']]);
+    if ($ok !== true) { set_flash_message('Transfer could not be completed.'); redirect_and_exit('transfer.php'); }
+    set_flash_message('Transfer completed successfully.', 'alert-success'); redirect_and_exit('transfer.php');
 }
 
-
+// Withdrawals require approved KYC verification before funds can be released.
 function withdraw_m($con,$getsite){
-    if(!$con){
-        return;
-    }
-
-    if(isset($_POST['withdraw_m'])){
-        $name=trim($_POST['name'] ?? '');
-        $amount=filter_input(INPUT_POST, 'amount', FILTER_VALIDATE_FLOAT);
-        $sender=filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
-        $sender_user = $sender ? get_data($con, 'users', 'id', $sender) : false;
-        if (!$sender_user || (int) ($sender_user['kyc'] ?? 0) !== 1) {
-            set_flash_message('Withdrawals require approved KYC verification before funds can be released.');
-            header('location: '.$_SERVER['PHP_SELF']);
-            exit;
-        }
-        if ($amount === false || $amount === null || $amount <= 0) {
-            set_flash_message('Withdrawal amount must be greater than zero.');
-            header('location: '.$_SERVER['PHP_SELF']);
-            exit;
-        }
-        $oneday = time() - 86400;
-        $t_d_withdraw = total_btwn_user($con, 'Withdraw', 'time', $oneday, time(), $sender);
-        $max = get_data($con, 'users', 'id', $sender)['max'];
-        $w_p_charge = get_data($con, 'site', 'id', 1)['withdraw'];
-        $w_charge = ($w_p_charge/100) * $amount;
-        $t_amount = $amount + $w_charge;
-        $_SESSION["info"] = array('info'=>1,'name'=>'','amount'=>'');
-        
-        if($amount === false || $amount === null || $amount <= 0 || strlen($name)<1){
-            if($amount === false || $amount === null || $amount <= 0){
-            $_SESSION["info"]['amount']='Amount is required';
-            $_SESSION["info"]['info']='Transfer Failed, Amount is required.';
-            }
-            if(strlen($name)<1){
-            $_SESSION["info"]['name']='Wallet address is required';
-            $_SESSION["info"]['info']='Transfer Failed, Wallet address is required.';
-            }
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"]);
-        }
-        
-        if($max != 0 && $t_d_withdraw >= $max){
-         $_SESSION["info"]['info']='Withdraw Failed, Your have reached your maximum daily withdrawal which is $'. number_format($max,2);
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]); 
-        }
-        
-        if($max != 0 && $amount > $max){
-         $_SESSION["info"]['info']='Withdraw Failed, Your maximum daily withdrawal is $'. number_format($max,2);
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]); 
-        }
-        
-        if($amount < $getsite['min_with']){
-                    $_SESSION["info"]['info']='Withdraw Failed, Minimum amount is $ '. number_format($getsite['min_with'],2).'.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-            
-            if($amount > $getsite['max_with']){
-                    $_SESSION["info"]['info']='Withdraw Failed, Maximum amount is $ '. number_format($getsite['max_with'],2).'.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-            
-            if($amount > getbal($con,$sender)['balance']){
-                    $_SESSION["info"]['info']='Withdraw Failed, Insufficient balance.';
-                    $_SESSION["info"]['amount']='You do not have enough money to send.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-            
-            if($t_amount > getbal($con,$sender)['balance']){
-                    $_SESSION["info"]['info']='Withdraw Failed, Insufficient balance to cover withdrawal charges, please reduce the amount and try again.';
-                    $_SESSION["info"]['amount']='You do not have enough money to send.';
-         $_SESSION["time"]=time();
-         $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"]);
-            }
-       
-       
-            if($_SESSION["info"]['info']==1){
-                $time=time();
-      $array = array('sender'=>$sender,'receiver'=>'x','amount'=>$amount,'type'=>'Withdraw','time'=>$time,'paidby'=>$name);
-      $insert = insert_data($con, 'transaction', $array);
-      $array_c = array('sender'=>$sender,'receiver'=>'x','amount'=>$w_charge,'type'=>'Charges','time'=>$time,'paidby'=>$name);
-      $insert_c = insert_data($con, 'transaction', $array_c);
-      if($insert==true && $insert_c==true){
-                $idsite = 1;
-                $getsite = get_data($con, 'site', 'id', $idsite);
-                $msg = "You have withdrawn <strong>$$amount </strong> to your wallet - <strong> $name </strong>.<br> Transaction charge is <strong>$$w_charge </strong><br><span>Your withdrawal will be processed within 24hours, Thanks!</span><br><br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.<br><br><b>How do I know this email is from ".$getsite['name']."?</b>
-
-The link provided in this email starts with https:// and contain ".$getsite['site_url']." so you know it is from us. To contact customer service you can also simply paste the following link into your browser:
-
-".$getsite['site_url']."/contact.php";
-                $sub = "".$getsite['name']."";
-                $user = get_data($con, 'users', 'id', $sender);
-                mail_template($getsite, $user, $sub, $msg);
-                $_SESSION["info"]['info']='Succesful. You have withdrawn <strong>$'. number_format($amount,2).'</strong> to your wallet - <strong>'.$name.'</strong>. Transaction charge is <strong>$'. number_format($w_charge,2).'</strong> ';
-                $_SESSION["time"]=time();
-                $_SESSION["theme"]="alert-success";
-                header('location: '.$_SERVER["PHP_SELF"]);
-      }else{
-        $_SESSION["info"]['info']='Withdraw Failed, Try Again.';
-            $_SESSION["time"]=time();
-            $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"]);  
-      }
-      
-  }         
-    }
+    if (!isset($_POST['withdraw_m']) || !$con) { return; }
+    require_csrf();
+    $sender=current_user_id($con); $amount=(string)($_POST['amount'] ?? ''); $wallet_id=filter_input(INPUT_POST, 'wallet_id',FILTER_VALIDATE_INT);
+    if (!$sender || !valid_money($amount) || !$wallet_id) { set_flash_message('Withdrawal details are invalid.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    $wallet=get_data($con,'wallet','id',$wallet_id);
+    if (!$wallet || (int)$wallet['user'] !== $sender) { set_flash_message('Selected wallet is not owned by this account.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    $amount=(float)$amount; $fee=((float)($getsite['withdraw'] ?? 0)/100)*$amount; $total=$amount+$fee; $time=time();
+    if ($amount < (float)$getsite['min_with'] || $amount > (float)$getsite['max_with']) { set_flash_message('Withdrawal amount is outside the allowed range.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    if (!($con->pdo instanceof PDO)) { set_flash_message('Withdrawal service unavailable.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    try { $con->pdo->beginTransaction();
+        $q=$con->pdo->prepare("SELECT COALESCE(SUM(CASE WHEN receiver=? AND status=1 THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type NOT IN ('Bonus','Penalty','Charges') THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type='Charges' THEN amount ELSE 0 END),0) AS balance FROM transaction FOR UPDATE");
+        $q->execute([$sender,$sender,$sender]); $balance=(float)$q->fetchColumn();
+        if ($balance < $total) { $con->pdo->rollBack(); set_flash_message('Insufficient balance.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+        $q=$con->pdo->prepare('INSERT INTO transaction (sender,receiver,amount,type,time,paidby,status) VALUES (?,\'x\',?,\'Withdraw\',?,?,0)'); $q->execute([$sender,$amount,$time,$wallet['wallet']]);
+        $q=$con->pdo->prepare('INSERT INTO transaction (sender,receiver,amount,type,time,paidby,status) VALUES (?,\'x\',?,\'Charges\',?,?,0)'); $q->execute([$sender,$fee,$time,$wallet['wallet']]);
+        $con->pdo->commit();
+    } catch (Throwable $e) { if ($con->pdo->inTransaction()) $con->pdo->rollBack(); error_log('Withdrawal failure event='.bin2hex(random_bytes(8))); set_flash_message('Withdrawal could not be completed.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    set_flash_message('Withdrawal submitted for processing.', 'alert-success'); redirect_and_exit($_SERVER['PHP_SELF']);
 }
 
 function deposit($con,$sender){
@@ -1822,43 +1567,43 @@ function deposit($con,$sender){
         $paidby = filter_input(INPUT_POST, 'by', FILTER_VALIDATE_INT);
         $coin = strtoupper(trim($_POST['coin'] ?? ''));
         $_SESSION["info"] = array('info'=>1,'plan'=>'','amount'=>'');
-        
+
         if(empty($plan) || $amount === false || $amount === null || $amount <= 0 || !in_array($paidby, [1, 2], true) || !in_array($coin, ['BTC', 'ETH', 'USDT'], true) || empty($sender)){
          $_SESSION["info"]['info']= 'Every field is required';
          $_SESSION["time"]=time();
          $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' '); 
+         header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');
         }
-        
+
 
         if(validate_only_numbers($amount) == FALSE){
           $_SESSION["info"]['info']= 'Amount can only contain numbers';
          $_SESSION["time"]=time();
          $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');  
+         header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');
         }
-         
+
             if(min_max_invest($con, $plan, $amount) !== TRUE){
          $_SESSION["info"]['info']= min_max_invest($con, $plan, $amount);
          $_SESSION["time"]=time();
          $_SESSION["theme"]="alert-warning";
-         header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');   
+         header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');
             }
-            
+
             if($amount > getbal($con,$sender)['balance'] && $paidby == 1){
          $_SESSION["info"]['info']='Failed, Insufficient balance.';
          $_SESSION["time"]=time();
          $_SESSION["theme"]="alert-warning";
          header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');
             }
-         
-        
+
+
       if($_SESSION["info"]['info']==1){
       $time=time();
       if($paidby == 1){
       $array = array('sender'=>$sender,'receiver'=>'x','amount'=>$amount,'type'=>'Deposit','plan'=>$plan,'paidby'=>$paidby,'time'=>$time,'status'=>1,'updated'=>$time,'coin'=>$coin);
       }else{
-      $array = array('sender'=>$sender,'receiver'=>'x','amount'=>$amount,'type'=>'Deposit','plan'=>$plan,'paidby'=>$paidby,'time'=>$time,'coin'=>$coin);    
+      $array = array('sender'=>$sender,'receiver'=>'x','amount'=>$amount,'type'=>'Deposit','plan'=>$plan,'paidby'=>$paidby,'time'=>$time,'coin'=>$coin);
       }
       $insert = insert_data($con, 'transaction', $array);
       if($insert==true){
@@ -1872,17 +1617,17 @@ The link provided in this email starts with https:// and contain ".$getsite['sit
                 $sub = "".$getsite['name']." Deposit";
                 $user = get_data($con, 'users', 'id', $sender);
                 mail_template($getsite, $user, $sub, $msg);
-                
+
                 $msg1 = "".$user['username']."  successfully Deposited $amount USD just now.";
                 $sub1 = "Deposit";
                 mail_templateadmin($getsite, $sub1, $msg1);
-                
+
       $_SESSION["info"]['info']='Succesful. You have invested <b>$'. number_format($amount,2).'</b>, your investment will be processed soon';
       $_SESSION["time"]=time();
       $_SESSION["theme"]="alert-success";
                 if($paidby == 2){
-                   $_SESSION['coin'] = $coin; 
-                 header('location: '.$_SERVER["PHP_SELF"].'?amt='.$amount.'&plan='.$plan.' ');   
+                   $_SESSION['coin'] = $coin;
+                 header('location: '.$_SERVER["PHP_SELF"].'?amt='.$amount.'&plan='.$plan.' ');
                 }else{
                 header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');
                 }
@@ -1890,10 +1635,10 @@ The link provided in this email starts with https:// and contain ".$getsite['sit
         $_SESSION["info"]['info']='Failed, Please Try Again.';
             $_SESSION["time"]=time();
             $_SESSION["theme"]="alert-warning";
-            header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');  
+            header('location: '.$_SERVER["PHP_SELF"].'?plan='.$plan.' ');
       }
-      
-  }         
+
+  }
     }
 }
 
@@ -1904,7 +1649,7 @@ function min_max_invest($con,$pack,$amount){
  if($amount < $min || $amount > $max){
   $error = 'Please enter an amount between <b>$'. number_format($min,2).'</b> and <b>$'. number_format($max,2).'</b>';
  }else{
-  $error = TRUE;   
+  $error = TRUE;
  }
  return $error;
 }
@@ -1990,7 +1735,7 @@ function add_wallet($con){
                 header('location: '.$_SERVER["PHP_SELF"]);
             }
   }
-  
+
     }
 }
 
@@ -2024,26 +1769,25 @@ function getbal($con,$user){
     $profit = 0;
     $totalprofit = 0;
     $t_totalprofit = 0;
-    settle_due_investments($con, (int)$user);
     $transaction = loop_for_double_data_or($con,'transaction','receiver',$user,'sender',$user);
     foreach($transaction as $gettrns){
         if($gettrns['receiver'] == $user && $gettrns['status']== 1){
             $credit = $gettrns['amount'];
-            $totalcredit += $credit; 
+            $totalcredit += $credit;
         }
         if($gettrns['sender'] == $user && $gettrns['type']== 'Penalty'){
             $penalty = $gettrns['amount'];
-            $t_penalty += $penalty; 
+            $t_penalty += $penalty;
         }
-        
+
         if($gettrns['sender'] == $user && $gettrns['type']== 'Charges'){
             $charge = $gettrns['amount'];
-            $t_charge += $charge; 
+            $t_charge += $charge;
         }
-        
+
         if($gettrns['sender']==$user && $gettrns['paidby'] != 2 && $gettrns['type'] !== 'Bonus' && $gettrns['type'] !== 'Penalty'  && $gettrns['type'] !== 'Charges'){
             $debit=$gettrns['amount'];
-            $totaldebit += $debit; 
+            $totaldebit += $debit;
         }
         if($gettrns['type'] == 'Deposit' && $gettrns['status'] == 1){
           if($gettrns['closed'] == 0){
@@ -2063,13 +1807,13 @@ function getbal($con,$user){
           $t_totalprofit += $t_profit;
         }
     }
-    
+
     $t_bonus = all_bonus($con, get_data($con, 'users', 'id', $user))['t_bonus'];
     $balance = ($t_bonus + $totalcredit + $totalprofit) - ($totaldebit + $t_penalty + $t_charge);
     $t_balance = ($t_bonus + $totalcredit + $t_totalprofit) - ($totaldebit + $t_penalty + $t_charge);
     $t_earn = ($totalcredit + $t_totalprofit);
     $totaltransact= $totalcredit + $totaldebit;
-    
+
     $transact =array('balance'=>$balance,'t_balance'=>$t_balance,'totaldebit'=>$totaldebit,'totalcredit'=>$totalcredit,'totaltransact'=>$totaltransact,'totalprofit'=>$totalprofit,'t_earn'=>$t_earn);
     return $transact;
 }
@@ -2079,18 +1823,18 @@ function bulk_msg($con,$getsite){
         $sub = test_input($_POST['sub']);
         $msg = test_input($_POST['msg']);
         $_SESSION['info']['info'] = 1;
-        
+
    if (empty($sub) || empty($msg)) {
     $_SESSION["info"]['info']='Failed to send, every field is required.';
     $_SESSION["time"]=time();
     $_SESSION["theme"]="alert-warning";
     header('location: '.$_SERVER["PHP_SELF"].'?a=2');
   }
-  
+
   if($_SESSION['info']['info'] === 1){
       $users = loop_table($con, 'users');
       foreach ($users as $user) {
-      $send = mail_template($getsite, $user, $sub, $msg);    
+      $send = mail_template($getsite, $user, $sub, $msg);
       }
       $_SESSION["info"]['info']='Message sent.';
     $_SESSION["time"]=time();
@@ -2113,7 +1857,7 @@ $body='<div style="width: 100%; background-color: #fff;">
             <h3 style="color: #bfbfbf;"><b>'.$getsite['name'].'</b>,</h3>
             <p>'.$msg.':</p>
             <br>
-</div>        
+</div>
 </div>';
 $footer='<div style="color: #9c9c9c; width: 100%;  background-color: #0b1727;">
             <div style="padding: 1rem 2rem 3rem;">
@@ -2164,7 +1908,7 @@ function all_bonus($con,$user){
    $total_bonus = 0;
    $total_c_bonus = 0;
    $show_total_c_bonus = 0;
-   $ref_loop = loop_for_data($con, 'referral', 'ref', $user['username']); 
+   $ref_loop = loop_for_data($con, 'referral', 'ref', $user['username']);
    foreach ($ref_loop as $ref) {
    $ref_id = get_data($con, 'users', 'username', $ref['user'])['id'];
    $bonus = total_deposit($con,'Deposit',$ref_id)['bonus'];
@@ -2178,11 +1922,11 @@ function all_bonus($con,$user){
        }
        $total_c_bonus += $c_bonus['amount'];
    }
-   
+
    $t_bonus = $total_bonus + $total_c_bonus;
    $show_total_b_user = $total_bonus + $show_total_c_bonus;
    $num_row_bonus = ($ref_loop->num_rows) + ($bonus_loop->num_rows);
-   
+
    return array('t_bonus'=>$t_bonus,'show_total_bonus'=>$show_total_b_user,'num_bonus'=>$num_row_bonus);
 }
 
@@ -2190,10 +1934,10 @@ function members_bonus($con){
   $total = 0;
   $loop = loop_table($con, 'users');
   foreach ($loop as $value) {
-  $bonus = all_bonus($con, $value)['t_bonus']; 
-  $total += $bonus;  
+  $bonus = all_bonus($con, $value)['t_bonus'];
+  $total += $bonus;
   }
-  return $total;  
+  return $total;
 }
 
 function is_due($con,$tid){
@@ -2249,9 +1993,7 @@ function verify_password($password, $stored_hash){
         return TRUE;
     }
 
-    if(strlen($stored_hash) === 32 && strcasecmp(md5($password), $stored_hash) === 0){
-        return TRUE;
-    }
+    if (strlen($stored_hash) === 32 && hash_equals(strtolower($stored_hash), md5($password))) { return TRUE; }
 
     return FALSE;
 }
@@ -2278,7 +2020,7 @@ function login($con){
 
    $user = get_data($con,'users','username',$username);
    if(!$user){
-       set_flash_message('Username is not registered.');
+       set_flash_message('Invalid username or password.');
        header('location: login.php');
        exit;
    }
@@ -2290,7 +2032,7 @@ function login($con){
    }
 
    if(!verify_password($password, $user['password'])){
-       set_flash_message('Wrong password.');
+       set_flash_message('Invalid username or password.');
        header('location: login.php');
        exit;
    }
@@ -2299,7 +2041,7 @@ function login($con){
    if($user2fa == 1){
        $num = 1;
        $getsite = get_data($con, 'site', 'id', $num);
-       $otp = rand(99999, 1000);
+       $otp = secure_otp();
        $msg = "To verify your account is safe, please use the following code to enable your new device — it will expire in 15 minutes:<br><br><b>".$otp."</b><br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.";
        $sub = " ".$getsite['name']." Verification";
        mail_template($getsite, $user, $sub, $msg);
@@ -2308,6 +2050,8 @@ function login($con){
        $_SESSION["otp"] = $otp;
        $_SESSION["username"] = $username;
        $_SESSION["otptime"] = time();
+       $_SESSION['otp_hash'] = password_hash((string)$otp, PASSWORD_DEFAULT);
+       $_SESSION['otp_attempts'] = 0;
        $_SESSION["theme"] = "alert-secondary";
        header('location: 2fa.php');
        exit;
@@ -2456,7 +2200,7 @@ $body='<div style="width: 100%; background-color: #fff;">
             <h3 style="color: #bfbfbf;"><b>'.$getsite['name'].'</b>,</h3>
             <p>'.$msg1.':</p>
             <br>
-</div>        
+</div>
 </div>';
 $footer='<div style="color: #9c9c9c; width: 100%;  background-color: #f1f1f1;">
             <div style="padding: 1rem 2rem 3rem;">
@@ -2482,14 +2226,14 @@ function wallet_admin_update($con,$data){
         $type = $_POST['type'];
         $id = $_POST['id'];
         $_SESSION['info']['info'] = 0;
-        
+
         if(empty($wallet) || empty($type) || empty($id)){
             $_SESSION['info']['info'] = 'Every field is required';
             $_SESSION['time'] = time();
             $_SESSION['theme'] = 'alert-warning';
             header('location:'.$header);
         }
-        
+
         if($_SESSION['info']['info'] === 0){
             $array = array('wallet'=>$wallet,'type'=>$type);
             $update = update_data($con, 'wallet', $array, 'id', $id);
@@ -2516,15 +2260,15 @@ function user_admin_update($con,$data){
         $max = $_POST['max'];
         $msg = $_POST['msg'];
         $_SESSION['info']['info'] = 0;
-        
+
         if(empty($msg)){
             $msg = 0;
         }
-        
+
         if(empty($max)){
             $max = 0;
         }
-        
+
         if(empty($username)){
             $_SESSION['info']['info'] = 'Username is required';
             $_SESSION['time'] = time();
@@ -2538,7 +2282,7 @@ function user_admin_update($con,$data){
                 $_SESSION['theme'] = 'alert-warning';
                 header('location:'.$header);
             }
-            
+
         if(validate_username($username) == FALSE){
             $_SESSION['info']['info'] = 'Username can contain only numbers and letters';
             $_SESSION['time'] = time();
@@ -2718,9 +2462,9 @@ function get_age_of_event($timestamp){
  $year = 31104000;
  if($age < $minute){
      if($age < 5){
-      $event_age = 'Just now';   
+      $event_age = 'Just now';
      }else{
-      $event_age = $age.' seconds ago';   
+      $event_age = $age.' seconds ago';
      }
  }
  if($age >= $minute && $age < $hour){
@@ -2784,7 +2528,7 @@ $body='<div style="width: 100%; background-color: #fff;">
             <a href="'.$link.'" style="font-size: 15px; font-weight:500; padding: 0.5rem 1rem; border-radius: 5px; background-image: -webkit-linear-gradient(169deg,#248afd,#063372); color: #fff;">Login to '.$getSite['name'].'</a>
             <br><br>
             <p>For the security of your account, this link will expire in 20 minutes and can be used only once. Thank you for choosing '.$getSite['name'].'.</p>
-</div>        
+</div>
 </div>';
 $footer='<div style="text-align: center; color: #9c9c9c; width: 100%;  background-color: #f1f1f1;">
             <div style="padding: 1rem 2rem 3rem;">
@@ -2804,7 +2548,7 @@ return $sent;
 function test_input($data) {
   $data = trim($data);
   $data = stripslashes($data);
-  $data = htmlspecialchars($data);
+  $data = trim((string)$data);
   return $data;
 }
 
@@ -2815,26 +2559,26 @@ function truncate($text,$char){
         $text= $text.' ...';
     }
     return $text;
-    
+
 }
 
 //mask string
 function mask_string($text,$num,$char,$position){
     if(!isset($char)){
-      $char = '*';  
+      $char = '*';
     }
     if(!isset($num)){
-      $num = 5;  
+      $num = 5;
     }
     if(!isset($position)){
-      $position = 'l';  
+      $position = 'l';
     }
         if($position == 'l'){
             $mask = str_pad(substr($text, -$num), strlen($text), $char, STR_PAD_LEFT);
         }else{
             $mask = substr($text,0,$num).str_repeat($char, strlen($text)-$num);
         }
-    
+
     return $mask;
 }
 
@@ -2867,24 +2611,20 @@ function deleteAll($str) {
 
 //upload image
 function upload_image($folder,$subfolder,$file,$rename,$sizelimit){
-    // The $file param is the name of the image input on html form
-    $extention= strtolower(pathinfo($_FILES[''.$file.'']['name'], PATHINFO_EXTENSION));
-    $imagename = $rename.'.'.$extention;
-    $target_dir = $folder."/".$subfolder."/";
-    mkdir($target_dir);
-    $target_file = $target_dir . $imagename;
-    
-    if($_FILES[''.$file.'']['size'] > $sizelimit || ($extention !='jpg' && $extention !='png' && $extention !='gif' && $extention !='jpeg')) {
-        return FALSE;  
-    }else{
-        if(move_uploaded_file($_FILES[''.$file.'']["tmp_name"], $target_file)){
-         return $imagename;   
-        }else{
-         return FALSE;
-        }
-    }
+    $upload = $_FILES[$file] ?? null;
+    if (!$upload || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (int)$upload['size'] > (int)$sizelimit || !is_uploaded_file($upload['tmp_name'])) return false;
+    $info=@getimagesize($upload['tmp_name']);
+    $mime=(new finfo(FILEINFO_MIME_TYPE))->file($upload['tmp_name']);
+    $allowed=['image/jpeg'=>'jpg','image/png'=>'png'];
+    if (!$info || !isset($allowed[$mime]) || $info[0] > 5000 || $info[1] > 5000) return false;
+    $root=getenv('PRIVATE_UPLOAD_ROOT') ?: (dirname(__DIR__).'/private_uploads');
+    $target_dir=$root.'/'.preg_replace('/[^a-zA-Z0-9_-]/','',(string)$folder).'/'.preg_replace('/[^a-zA-Z0-9_-]/','',(string)$subfolder);
+    if (!is_dir($target_dir) && !mkdir($target_dir,0700,true)) return false;
+    $imagename=bin2hex(random_bytes(16)).'.'.$allowed[$mime]; $target=$target_dir.'/'.$imagename;
+    $image=@imagecreatefromstring(file_get_contents($upload['tmp_name'])); if (!$image) return false;
+    $ok=$allowed[$mime]==='jpg' ? imagejpeg($image,$target,90) : imagepng($image,$target,6); imagedestroy($image);
+    return $ok ? $imagename : false;
 }
-
 //sendmail
 function send_mail($sender,$receiver,$subject,$header,$body,$footer){
  $check = TRUE;
@@ -2924,28 +2664,36 @@ return $check;
 
 //DATABASE
 
+function sql_identifier($value){
+    static $allowed=['site','users','plan','transaction','referral','kyc','wallet','sitewallet','fak','faq','test','msg','card','flow','id','username','email','sender','receiver','amount','type','plan','status','time','updated','closed','userid','user','name','description','password','code','wallet','image','country','phone','address','state','paidby','coin','show_bonus','closetime','num','calc','percent','ref','min','max','kyc','2fa'];
+    $value=(string)$value; if (!in_array($value,$allowed,true)) throw new InvalidArgumentException('Invalid SQL identifier');
+    return $value==='user' ? '"user"' : ($value==='2fa' ? '"2fa"' : $value);
+}
+
 //Insert
 function insert_data($con,$table,$array){
+    $table=sql_identifier($table); $keys=array_map('sql_identifier',array_keys($array));
     $placeholders = implode(',', array_fill(0, sizeof($array), '?'));
     $type = str_repeat('s', sizeof($array));
-    $keys = implode(',', array_keys($array));
+    $keys = implode(',', $keys);
     $values = array_values($array);
     $stmt = $con->prepare("INSERT INTO $table (".$keys.") VALUES (".$placeholders.")");
     if($stmt->bind_param($type,...$values) && $stmt->execute()){
-    return TRUE; 
+    return TRUE;
     }else{
     return FALSE;
     }
 }
 //update
 function update_data($con,$table,$array,$column,$data){
-    $keys = implode(' = ?,', array_keys($array));
+    $table=sql_identifier($table); $column=sql_identifier($column); $array_keys=array_map('sql_identifier',array_keys($array));
+    $keys = implode(' = ?,', $array_keys);
     $values = array_values($array);
     array_push($values, $data);
     $type = str_repeat('s', sizeof($values));
     $stmt = $con->prepare("UPDATE $table SET $keys = ? WHERE $column = ?");
     if($stmt->bind_param($type,...$values) && $stmt->execute()){
-    return TRUE; 
+    return TRUE;
     }else{
     return FALSE;
     }
@@ -2953,12 +2701,13 @@ function update_data($con,$table,$array,$column,$data){
 
 //delete
 function delete_data($con,$table,$column,$data){
+  $table=sql_identifier($table); $column=sql_identifier($column);
   $stmt = $con->prepare("DELETE FROM $table WHERE $column = ?");
     if($stmt->bind_param('s',$data) && $stmt->execute()){
-    return TRUE; 
+    return TRUE;
     }else{
     return FALSE;
-    }  
+    }
 }
 
 
@@ -3024,6 +2773,7 @@ function loop_for_double_data_or_show($con,$table,$column,$data,$column2,$data2)
 
 //select
 function get_data($con,$table,$column,$key){
+$table=sql_identifier($table); $column=sql_identifier($column);
 if(!$con){
     return FALSE;
 }
@@ -3040,15 +2790,16 @@ return $data;
 
 //search
 function search_data($con,$table,$column,$data){
+$table=sql_identifier($table); $column=sql_identifier($column);
 $search = "%{$data}%";
-$stmt = $con->prepare("SELECT * FROM $table WHERE $column LIKE ?"); 
+$stmt = $con->prepare("SELECT * FROM $table WHERE $column LIKE ?");
 $stmt->bind_param("s", $search);
 $stmt->execute();
 $result = $stmt->get_result();
 if($result->num_rows > 0){
- $getdata = $result->fetch_assoc();   
+ $getdata = $result->fetch_assoc();
 }else{
- $getdata = FALSE;   
+ $getdata = FALSE;
 }
 return $getdata;
 }
@@ -3068,7 +2819,7 @@ function validate_email($data){
 if (filter_var($check_data, FILTER_VALIDATE_EMAIL)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
@@ -3077,7 +2828,7 @@ function validate_only_letters($data){
 if (preg_match("/^[a-zA-Z ]*$/",$check_data)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
@@ -3086,7 +2837,7 @@ function validate_letters_and_numbers($data){
 if (preg_match("/^[a-zA-Z0-9 ]*$/",$check_data)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
@@ -3095,7 +2846,7 @@ function validate_username($data){
 if (preg_match("/^[a-zA-Z0-9_-]*$/",$check_data)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
@@ -3104,7 +2855,7 @@ function validate_letters_and_number_signs($data){
 if (preg_match("/^[a-zA-Z0-9 .,:'-]*$/",$check_data)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
@@ -3113,7 +2864,7 @@ function validate_password($data){
 if (preg_match("/^[a-zA-Z0-9.]*$/",$check_data)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
@@ -3122,46 +2873,27 @@ function validate_input_length($data,$len){
 if (strlen($check_data) < $len) {
   return FALSE;
 } else {
-    return TRUE;    
+    return TRUE;
 }
 }
 
-function validate_only_numbers($data){
-  $check_data = test_input($data);
-if (preg_match("/^[0-9.]*$/",$check_data)) {
-  return TRUE;
-} else {
-    return FALSE;    
-}
-}
+function validate_only_numbers($data){ return valid_money($data); }
 
 function validate_url($data){
  $check_data = test_input($data);
 if (preg_match("/\b(?:(?:https?|ftp):\/\/|www\.)[-a-z0-9+&@#\/%?=~_|!:,.;]*[-a-z0-9+&@#\/%=~_|]/i",$check_data)) {
   return TRUE;
 } else {
-    return FALSE;    
+    return FALSE;
 }
 }
 
   //logout
 function logout($header) {
-if(isset($_GET['logout'])){
-    setcookie('rux_admin', '', [
-        'expires' => time() - 3600,
-        'path' => '/',
-        'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
-        'httponly' => true,
-        'samesite' => 'Lax',
-    ]);
-    session_unset();
-    session_destroy();
-    session_start();
-    $_SESSION["info"]['info']='Thank you for stopping by, we hope to see you again.';
-    $_SESSION["time"] = time() + 10;
-    $_SESSION["theme"]="alert-success";
-    header("Location: ../auth/login.php");
-}
+    if (!isset($_POST['logout'])) { return; }
+    require_csrf();
+    $_SESSION=[]; if (ini_get('session.use_cookies')) { $params=session_get_cookie_params(); setcookie(session_name(), '', time()-42000, $params['path'], $params['domain'], (bool)$params['secure'], (bool)$params['httponly']); }
+    session_destroy(); redirect_and_exit($header);
 }
 
 function getcountries(){
@@ -3416,12 +3148,11 @@ function getcountries(){
 }
 
 function checkuser(){
-    if(!isset($_SESSION['user'])){
-     $_SESSION["info"]['info']='Please login to continue.';
-     $_SESSION["time"]=time();
-     $_SESSION["theme"]="alert-warning";
-     header('location: ../auth/login.php');   
+    if (empty($_SESSION['user'])) {
+        set_flash_message('Please login to continue.');
+        redirect_and_exit('../auth/login.php');
     }
+    return true;
 }
 
 

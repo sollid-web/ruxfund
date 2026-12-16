@@ -27,10 +27,10 @@ $pagename = 'Wallet';
             <!-- header @s -->
             <?php include 'includes/header.php';?>
             <!-- header @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- content @s -->
             <div class="nk-content nk-content-fluid">
                 <div class="container-xl wide-xl">
@@ -46,7 +46,7 @@ $pagename = 'Wallet';
                                 <li class="preview-item">
                                                     <button type="button" class="btn btn-primary" data-toggle="modal" data-target="#modalBottom1">Add wallet Address</button>
                                                 </li>
-                                                
+
                                                  <!-- @@ Profile Edit Modal @e -->
     <div class="modal fade" role="dialog" id="modalBottom1">
         <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
@@ -63,6 +63,7 @@ $pagename = 'Wallet';
                         <div class="tab-pane active" id="personal">
                             <div class="row gy-4">
                                 <form  action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']);?>" method="post">
+                                <?php echo csrf_field();?>
                                 <div class="col-md-6">
                                     <div class="form-group">
                                         <label class="form-label" for="full-name">Wallet Address</label>
@@ -79,10 +80,10 @@ $pagename = 'Wallet';
                                           <option value="Tether">Tether USD</option>
                                         </select>
                                     </div>
-                                </div> 
-                                    <input type="text" name="id" class="form-control" id="amount1" value="<?php echo $getuser['id'];?>" hidden>
-                               
-                                    
+                                </div>
+
+
+
                                     <div class="col-12"  style="margin-top: 10px">
                                     <ul class="align-center flex-wrap flex-sm-nowrap gx-4 gy-2">
                                         <li>
@@ -112,13 +113,13 @@ $pagename = 'Wallet';
                                                 </tr>
                                             </thead>
                                             <tbody class="tb-odr-body">
-                                                
+
                                                <?php
                   $sn = 1;
                   $wall = loop_for_data($con, 'wallet', 'user', $getuser['id']);
                   foreach ($wall as $wallet) {
                   ?>
-                                                
+
                                               <tr class="tb-odr-item">
                                                     <td class="tb-odr-info">
                                                         <span class="tb-odr-id"><a href="#"><?php echo $wallet['wallet'];?> </a><br><?php echo $wallet['type'];?></span>
@@ -149,12 +150,13 @@ $pagename = 'Wallet';
                 </div>
                     <div class="btn-inline">
                         <form action="" method="post">
+                        <?php echo csrf_field();?>
                     <input type="hidden" value="<?php echo $wallet['id'];?>" name="id">
                     <input type="hidden" value="<?php echo $wallet['type'].' - '.$wallet['wallet'];?>" name="name">
                     <button class="btn btn-danger"  type="submit" name="del_wallet">DELETE</button>
                     </form>
                     </div>
-                    
+
                 </div>
                 <div class="modal-footer bg-light">
                     <span class="sub-text"></span>
@@ -162,39 +164,39 @@ $pagename = 'Wallet';
             </div>
         </div>
     </div>
-                                                </tr>  
-                                                
-                                                
-                                                
+                                                </tr>
+
+
+
                                                 <?php
                 $sn++;
                   }
                 ?>
-                                                
+
                                             </tbody>
                                         </table>
                                     </div><!-- .card-preview -->
-                                
-                                
-                               
-                                
+
+
+
+
                             </div><!-- .content-page -->
                         </div>
                     </div>
                 </div>
             </div>
             <!-- content @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- footer @s -->
             <?php include 'includes/footer.php';?>
             <!-- footer @e -->
         </div>
         <!-- wrap @e -->
     </div>
-    
+
     <!-- JavaScript -->
     <?php include 'includes/script.php';?>
     <!-- JavaScript @e -->

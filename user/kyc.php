@@ -30,10 +30,10 @@ if($loopkyccheck == 1){
             <!-- header @s -->
             <?php include 'includes/header.php';?>
             <!-- header @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- content @s -->
             <div class="nk-content nk-content-fluid">
                 <div class="container-xl wide-xl">
@@ -64,8 +64,8 @@ if($loopkyccheck == 1){
                                             </div>
                                         </div>
                                         <!-- .nk-block-head -->
-                                        
-                                        
+
+
                                         <div class="col-lg-6">
                                             <div class="card card-bordered h-100">
                                                 <div class="card-inner">
@@ -74,6 +74,7 @@ if($loopkyccheck == 1){
                                                     </div>
                                                     <?php include 'includes/alert.php';?>
                                                         <form action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']);?>" method="post" enctype="multipart/form-data">
+                                                        <?php echo csrf_field();?>
                                                         <div class="form-group">
                                                             <label class="form-label" for="cf-full-name">Enter Full Name</label>
                                                             <input type="text" name="name" class="form-control" id="cf-full-name" placeholder="">
@@ -86,7 +87,6 @@ if($loopkyccheck == 1){
                                                             <label class="form-label" for="cf-full-name">Enter Phone Number</label>
                                                             <input type="text" name="phone" class="form-control" id="cf-full-name" placeholder="">
                                                         </div>
-                                                        <input type="text" name="userid" value="<?php echo $getuser['id'];?>" hidden>
                                                             <div class="form-group">
                                                             <label class="form-label" for="cf-full-name">Enter Residential Address</label>
                                                             <input type="text" name="address" class="form-control" id="cf-full-name" placeholder="">
@@ -108,7 +108,7 @@ if($loopkyccheck == 1){
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                            
+
                                                         <div><small class="card-description">
                                                             <h6> Upload Here Any Of The Below Document</h6>
                                                             <ul class="list-group">
@@ -116,19 +116,19 @@ if($loopkyccheck == 1){
                                                             <li>National ID (Front Side)</li>
                                                             <li>Driving Licence</li>
                                                                    </ul>
-                                                        </small></div>  
-                                                            
+                                                        </small></div>
+
                                                         <div style="margin-top: 10px" class="col-sm-6">
                                                         <div>
 	<label for="avatar">Choose image:</label>
-	<input type="file" name="file" id="myInput" 
+	<input type="file" name="file" id="myInput"
 		   accept="image/png, image/jpeg">
 </div>
 <div id="original">
 
 </div>
-                                                       </div>   
-                                                           
+                                                       </div>
+
                                                             <div style="margin-top: 20px" class="form-group">
                                                             <button type="submit" name="kyc"  class="btn btn-lg btn-primary">Submit</button>
                                                         </div>
@@ -136,9 +136,9 @@ if($loopkyccheck == 1){
                                                 </div>
                                             </div>
                                         </div>
-                                        
-                                        
-                                        
+
+
+
                                     </div><!-- .col -->
                                 </div><!-- .row -->
                             </div><!-- .nk-block -->
@@ -147,17 +147,17 @@ if($loopkyccheck == 1){
                 </div>
             </div>
             <!-- content @e -->
-            
-            
-            
-            
+
+
+
+
             <!-- footer @s -->
             <?php include 'includes/footer.php';?>
             <!-- footer @e -->
         </div>
         <!-- wrap @e -->
     </div>
-    
+
     <!-- JavaScript -->
     <?php include 'includes/script.php';?>
     <script>
@@ -178,7 +178,7 @@ async function getBase64(file) {
 
 async function compress(dataURL, quality, maxHeight) {
 	return new Promise(function(res, rej) {
-		try{	
+		try{
 			const img = new Image();
 			img.src = dataURL;
 			img.onload = function(e) {
@@ -197,7 +197,7 @@ async function compress(dataURL, quality, maxHeight) {
 					canvas.height = dHeight;
 
 					canvas.getContext("2d")
-						.drawImage(e.target, 0, 0, dWidth, dHeight);	
+						.drawImage(e.target, 0, 0, dWidth, dHeight);
 					const cStr64 = canvas.toDataURL("image/jpeg", quality);
 					res(cStr64);
 				} catch (e) { rej("Fail" + e) };
@@ -216,17 +216,17 @@ document
 				.removeChild(document.getElementById("compressed").firstElementChild);
 			return;
 		}
-	
-		
+
+
 		const original = document.createElement("img");
 		original.src = await getBase64(e.target.files[0]);
-		
+
 		const compressed = document.createElement("img");
 		compressed.src = await compress(original.src, 0.45, 1080);
-		
+
 		console.log(original.src)
 		console.log(compressed.src)
-	
+
 		let existing = document.getElementById("original").firstElementChild;
 		if (existing) document.getElementById("original").replaceChild(original, existing);
 		else document.getElementById("original").appendChild(original);

@@ -1,6 +1,11 @@
 Options -Indexes
 DirectoryIndex index.php
-
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Frame-Options "DENY"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+Header always set Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+Header always set Access-Control-Allow-Origin "'self'"
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^$ index.php [L]
@@ -8,8 +13,6 @@ DirectoryIndex index.php
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule . index.php [L]
 </IfModule>
-
-<FilesMatch "(\.env|\.htaccess|\.gitignore|\.git)">
-    Order allow,deny
-    Deny from all
+<FilesMatch "(\.env|\.htaccess|\.gitignore|\.git|error_log|\.load)$">
+    Require all denied
 </FilesMatch>

@@ -93,7 +93,7 @@ if (!class_exists('PgMysqliStatement')) {
                 }
                 return $ok;
             } catch (\PDOException $e) {
-                error_log('Query failed: ' . $e->getMessage() . ' SQL: ' . $this->sql);
+                error_log('Database query failure event=' . bin2hex(random_bytes(8)));
                 return false;
             }
         }
@@ -155,7 +155,7 @@ function pg_mysqli_connect($host, $user, $pass, $dbname) {
         ]);
         return new PgMysqli($pdo);
     } catch (\PDOException $e) {
-        $GLOBALS['__mysqli_connect_error'] = $e->getMessage();
+        $GLOBALS['__mysqli_connect_error'] = 'Database connection failed';
         return false;
     }
 }
@@ -182,8 +182,8 @@ function pg_mysqli_query($con, $sql) {
         }
         return new PgMysqliResult($stmt->fetchAll(\PDO::FETCH_ASSOC));
     } catch (\PDOException $e) {
-        $con->error = $e->getMessage();
-        error_log('Query failed: ' . $e->getMessage() . ' SQL: ' . $translated);
+        $con->error = 'Database operation failed';
+        error_log('Database query failure event=' . bin2hex(random_bytes(8)));
         return false;
     }
 }
@@ -208,8 +208,8 @@ function pg_mysqli_query_params($con, $sql, array $params = []) {
         }
         return new PgMysqliResult($stmt->fetchAll(\PDO::FETCH_ASSOC));
     } catch (\PDOException $e) {
-        $con->error = $e->getMessage();
-        error_log('Query failed: ' . $e->getMessage() . ' SQL: ' . $translated);
+        $con->error = 'Database operation failed';
+        error_log('Database query failure event=' . bin2hex(random_bytes(8)));
         return false;
     }
 }
