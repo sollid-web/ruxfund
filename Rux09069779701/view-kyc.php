@@ -24,6 +24,7 @@ if ($action !== '') {
         $q=$con->pdo->prepare('UPDATE kyc SET status=? WHERE id=? AND status=0'); $q->execute([$new_status,$id]);
         $q=$con->pdo->prepare('UPDATE users SET kyc=? WHERE id=?'); $q->execute([$new_status,$uid]);
         $con->pdo->commit();
+        notification_enqueue_transactional($con, $new_status === 1 ? 'kyc.approved' : 'kyc.rejected', $uid, 'kyc', (int)$id, []);
     } catch (Throwable $e) { if ($con->pdo->inTransaction()) $con->pdo->rollBack(); error_log('KYC action failure event='.bin2hex(random_bytes(8))); http_response_code(500); exit('KYC action failed'); }
     $_SESSION['info']['info']='KYC status updated.'; redirect_and_exit('kyc.php');
 }

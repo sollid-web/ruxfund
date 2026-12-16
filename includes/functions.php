@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . '/notifications.php';
 
 /* Security primitives: all state-changing routes must use these helpers. */
 function current_user_id($con) {
@@ -334,6 +335,7 @@ Please We are still waiting for your identity verification. Once our team verify
             $array = array('name'=>$name,'email'=>$email,'phone'=>$phone,'address'=>$address,'state'=>$state,'country'=>$country,'image'=>$upload_image,'userid'=>$userid,'status'=>$status,'time'=>$time);
             $insert = insert_data($con, 'kyc', $array);
             if($insert == TRUE){
+        notification_enqueue_transactional($con, 'kyc.received', $userid, 'kyc', (int)pg_mysqli_insert_id($con), []);
         $_SESSION["info"]['info']='You have completed the process of KYC!
 We are still waiting for your identity verification. Once our team verify your identity, you will be notified by email. You can also check your KYC compliance status from your profile page.';
         $_SESSION["time"]=time();
@@ -1119,6 +1121,13 @@ function update_single_transact($con,$table,$array,$column,$data,$header){
    $clean = subtract_string($clean_l, 10, 1);
    $update = update_data($con, $table, $array, $column, $clean);
    if($update === TRUE){
+      if ($table === 'transaction' && array_key_exists('status', $array) && (int)$array['status'] === 1) {
+          $tx = get_data($con, 'transaction', 'id', $clean);
+          if ($tx) {
+              $event = $tx['type'] === 'Deposit' ? 'deposit.approved' : ($tx['type'] === 'Withdraw' ? 'withdrawal.approved' : '');
+              if ($event !== '') notification_enqueue_transactional($con, $event, (int)$tx['sender'], 'transaction', (int)$tx['id'], ['amount'=>$tx['amount'], 'wallet'=>$tx['paidby'] ?? '']);
+          }
+      }
       $_SESSION["info"]['info']='Successful.';
                 $_SESSION["time"]=time();
                 $_SESSION["theme"]="alert-success";
@@ -1552,6 +1561,7 @@ function withdraw_m($con,$getsite){
         $q=$con->pdo->prepare('INSERT INTO transaction (sender,receiver,amount,type,time,paidby,status) VALUES (?,\'x\',?,\'Withdraw\',?,?,0)'); $q->execute([$sender,$amount,$time,$wallet['wallet']]);
         $q=$con->pdo->prepare('INSERT INTO transaction (sender,receiver,amount,type,time,paidby,status) VALUES (?,\'x\',?,\'Charges\',?,?,0)'); $q->execute([$sender,$fee,$time,$wallet['wallet']]);
         $con->pdo->commit();
+        notification_enqueue_transactional($con, 'withdrawal.requested', $sender, 'transaction', (int)$con->pdo->lastInsertId(), ['amount'=>$amount, 'wallet'=>$wallet['wallet']]);
     } catch (Throwable $e) { if ($con->pdo->inTransaction()) $con->pdo->rollBack(); error_log('Withdrawal failure event='.bin2hex(random_bytes(8))); set_flash_message('Withdrawal could not be completed.'); redirect_and_exit($_SERVER['PHP_SELF']); }
     set_flash_message('Withdrawal submitted for processing.', 'alert-success'); redirect_and_exit($_SERVER['PHP_SELF']);
 }
@@ -1607,20 +1617,8 @@ function deposit($con,$sender){
       }
       $insert = insert_data($con, 'transaction', $array);
       if($insert==true){
-          $idsite = 1;
-                $getsite = get_data($con, 'site', 'id', $idsite);
-                $msg = "We recieved your deposit request, kindly deposit $$amount and your payment will be comfirmed automatically.<br><br><b>How do I know this email is from ".$getsite['name']."?</b>
-
-The link provided in this email starts with https:// and contain ".$getsite['site_url']." so you know it is from us. To contact customer service you can also simply paste the following link into your browser:
-
-".$getsite['site_url']."/contact.php";
-                $sub = "".$getsite['name']." Deposit";
-                $user = get_data($con, 'users', 'id', $sender);
-                mail_template($getsite, $user, $sub, $msg);
-
-                $msg1 = "".$user['username']."  successfully Deposited $amount USD just now.";
-                $sub1 = "Deposit";
-                mail_templateadmin($getsite, $sub1, $msg1);
+          $depositEvent = $paidby == 1 ? 'deposit.approved' : 'deposit.requested';
+          notification_enqueue_transactional($con, $depositEvent, $sender, 'transaction', (int)pg_mysqli_insert_id($con), ['amount'=>$amount, 'coin'=>$coin]);
 
       $_SESSION["info"]['info']='Succesful. You have invested <b>$'. number_format($amount,2).'</b>, your investment will be processed soon';
       $_SESSION["time"]=time();
@@ -1820,8 +1818,12 @@ function getbal($con,$user){
 
 function bulk_msg($con,$getsite){
     if(isset($_POST['send_bulk'])){
+        require_csrf();
+        if (!($con->pdo instanceof PDO)) { set_flash_message('Mail service unavailable.'); redirect_and_exit($_SERVER['PHP_SELF'].'?a=2'); }
+        if (!empty($_SESSION['bulk_mail_last']) && time() - (int)$_SESSION['bulk_mail_last'] < 60) { set_flash_message('Please wait before sending another campaign.'); redirect_and_exit($_SERVER['PHP_SELF'].'?a=2'); }
         $sub = test_input($_POST['sub']);
-        $msg = test_input($_POST['msg']);
+        $msg = trim((string)($_POST['msg'] ?? ''));
+        $filter = in_array($_POST['recipient_filter'] ?? 'all', ['all','active','kyc_approved','selected'], true) ? $_POST['recipient_filter'] : 'all';
         $_SESSION['info']['info'] = 1;
 
    if (empty($sub) || empty($msg)) {
@@ -1832,11 +1834,24 @@ function bulk_msg($con,$getsite){
   }
 
   if($_SESSION['info']['info'] === 1){
-      $users = loop_table($con, 'users');
-      foreach ($users as $user) {
-      $send = mail_template($getsite, $user, $sub, $msg);
+      $where = $filter === 'active' ? ' WHERE active=1' : ($filter === 'kyc_approved' ? ' WHERE kyc=1' : '');
+      $params = [];
+      if ($filter === 'selected') {
+          $rawIds = is_array($_POST['user_ids'] ?? null) ? $_POST['user_ids'] : preg_split('/[,\s]+/', (string)($_POST['user_ids'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+          $ids = array_values(array_unique(array_filter(array_map('intval', $rawIds), static fn($id) => $id > 0)));
+          if (!$ids) { set_flash_message('Select at least one recipient.'); redirect_and_exit($_SERVER['PHP_SELF'].'?a=2'); }
+          $where = ' WHERE id IN ('.implode(',', array_fill(0, count($ids), '?')).')'; $params = $ids;
       }
-      $_SESSION["info"]['info']='Message sent.';
+      $q = $con->pdo->prepare('SELECT id,email FROM users'.$where.' ORDER BY id'); $q->execute($params); $users = $q->fetchAll(PDO::FETCH_ASSOC);
+      if (count($users) > 1000) { set_flash_message('Campaign is limited to 1,000 recipients per request.'); redirect_and_exit($_SERVER['PHP_SELF'].'?a=2'); }
+      $now=time();
+      $campaign = $con->pdo->prepare('INSERT INTO notification_campaigns(subject,body,recipient_filter,created_by,created_at,recipient_count) VALUES(?,?,?,?,?,?) RETURNING id');
+      $campaign->execute([$sub,$msg,$filter,notification_admin_id($con),$now,count($users)]); $campaignId=(int)$campaign->fetchColumn();
+      foreach ($users as $user) {
+          if (filter_var($user['email'], FILTER_VALIDATE_EMAIL)) notification_enqueue($con, 'admin.campaign.'.$campaignId, (int)$user['id'], 'campaign', $campaignId, ['subject'=>$sub,'message'=>$msg]);
+      }
+      $_SESSION['bulk_mail_last']=$now; notification_audit($con, notification_admin_id($con), 'bulk_mail_queued', ['campaign_id'=>$campaignId,'filter'=>$filter,'recipient_count'=>count($users)]);
+      $_SESSION["info"]['info']='Campaign queued for '.count($users).' recipient(s).';
     $_SESSION["time"]=time();
     $_SESSION["theme"]="alert-success";
     header('location: '.$_SERVER["PHP_SELF"].'?a=2');
@@ -2170,13 +2185,8 @@ function register($con,$getsite){
     }
 
     if($create == TRUE && $create_ref == TRUE){
-        $msg = "Thank you for creating account on our website, click on the link below to proceed to login.<br><img style='width:100%; height: auto;' src='".$getsite['site_url']."/images/welcome.png'><br> You can contact us on <a href='mailto:".$getsite['email']."'>".$getsite['email']."</a> for enquiry or assistance.";
-        $sub = "Welcome to ".$getsite['name']."";
         $user = get_data($con, 'users', 'username', $username);
-        $mailuser = mail_template($getsite, $user, $sub, $msg);
-        $msg1 = "$username  successfully created an account just now.";
-        $sub1 = "USER REGISTRATION";
-        mail_templateadmin($getsite, $sub1, $msg1);
+        notification_enqueue_transactional($con, 'account.activated', (int)$user['id'], 'user', (int)$user['id'], []);
         set_flash_message('You have successfully created a '.$getsite['name'].' account. ', 'alert-success');
         header('Location: login.php');
         exit;

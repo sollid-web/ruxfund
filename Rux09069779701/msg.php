@@ -37,7 +37,7 @@ if($a == 2){
 
 
 $activemenu=8;
-$texteditor = 1
+$texteditor = 1;
 
 ?>
 
@@ -83,6 +83,7 @@ $texteditor = 1
                                     </div>
                                     <div class="card-body">
                                         <form method="post" action="">
+                                            <?php echo csrf_field();?>
                                             <div class="row">
                                             <div class="col-md-12">
                                             <div class="form-group">
@@ -91,7 +92,17 @@ $texteditor = 1
                                             </div>
                                             </div>
                                             <div class="col-md-12">
-                                            
+                                            <div class="form-group">
+                                                <label>Recipients</label>
+                                                <select class="form-control" name="recipient_filter">
+                                                    <option value="all">All users</option>
+                                                    <option value="active">Active users only</option>
+                                                    <option value="kyc_approved">KYC-approved users only</option>
+                                                    <option value="selected">Selected user IDs</option>
+                                                </select>
+                                                <small class="text-muted">For selected users, enter numeric IDs separated by commas.</small>
+                                                <input type="text" class="form-control mt-2" name="user_ids" placeholder="e.g. 12, 18, 27">
+                                            </div>
                                             <div class="form-group">
                                                 <label >Message</label>
                                                 <textarea type="text" class="form-control" rows="5" name="msg" placeholder="Write Message"></textarea>

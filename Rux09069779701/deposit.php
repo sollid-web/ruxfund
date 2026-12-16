@@ -4,6 +4,15 @@ include 'includes/derfdssf.php';
 include('../includes/functions.php');
 settle_due_investments($con);
 
+if (isset($_POST['reject_transaction'])) {
+    require_csrf();
+    $id = filter_input(INPUT_POST, 'transaction_id', FILTER_VALIDATE_INT);
+    if (!$id || !($con->pdo instanceof PDO)) { http_response_code(400); exit('Invalid transaction'); }
+    $q=$con->pdo->prepare("UPDATE transaction SET status=2, updated=? WHERE id=? AND type='Deposit' AND status=0"); $q->execute([time(),$id]);
+    if ($q->rowCount() === 1) { $tx=get_data($con,'transaction','id',$id); notification_enqueue_transactional($con,'deposit.rejected',(int)$tx['sender'],'transaction',$id,['amount'=>$tx['amount']]); }
+    redirect_and_exit('deposit.php?a=4');
+}
+
 
 $a = $_GET['a'];
 $d = $_GET['d'];

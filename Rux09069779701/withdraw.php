@@ -3,6 +3,15 @@ include('../includes/server.php');
 include 'includes/derfdssf.php';
 include('../includes/functions.php');
 
+if (isset($_POST['reject_transaction'])) {
+    require_csrf();
+    $id = filter_input(INPUT_POST, 'transaction_id', FILTER_VALIDATE_INT);
+    if (!$id || !($con->pdo instanceof PDO)) { http_response_code(400); exit('Invalid transaction'); }
+    $q=$con->pdo->prepare("UPDATE transaction SET status=2, updated=? WHERE id=? AND type='Withdraw' AND status=0"); $q->execute([time(),$id]);
+    if ($q->rowCount() === 1) { $tx=get_data($con,'transaction','id',$id); notification_enqueue_transactional($con,'withdrawal.rejected',(int)$tx['sender'],'transaction',$id,['amount'=>$tx['amount'],'reason'=>'The request was rejected by an administrator.']); }
+    redirect_and_exit('withdraw.php?a=3');
+}
+
 
 $a = $_GET['a'];
 $d = $_GET['d'];

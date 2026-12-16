@@ -148,6 +148,9 @@ if($dep_data['status'] == 0){
                                                         if($dep_data['status'] == 0 && $dep_data['type'] != 'Transfer' && $dep_data['type'] != 'Bonus'){
                                                         ?>
                                                         <a href="?u=<?php echo complex_para($user_id)?>&ac=<?php echo complex_para($dep_data['id'])?>" class="btn btn-info waves-effect waves-light">Confirm</a>
+                                                        <form method="post" class="d-inline" action="<?php echo $dep_data['type'] === 'Withdraw' ? 'withdraw.php?a=3' : 'deposit.php?a=4'; ?>">
+                                                            <?php echo csrf_field(); ?><input type="hidden" name="transaction_id" value="<?php echo (int)$dep_data['id']; ?>"><button type="submit" name="reject_transaction" class="btn btn-danger">Reject</button>
+                                                        </form>
                                                         <?php
                                                         }
                                                         ?>
