@@ -1,7 +1,7 @@
 <?php
 include('../includes/server.php');
-include 'includes/derfdssf.php';
 include('../includes/functions.php');
+include 'includes/derfdssf.php';
 settle_due_investments($con);
 
 if (isset($_POST['reject_transaction'])) {

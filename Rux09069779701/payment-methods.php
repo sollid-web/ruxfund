@@ -1,7 +1,7 @@
 <?php
 include('../includes/server.php');
-include 'includes/derfdssf.php';
 include('../includes/functions.php');
+include 'includes/derfdssf.php';
 
 $allowed_types = ['BTC', 'ETH', 'USDT'];
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_payment_method'])) {

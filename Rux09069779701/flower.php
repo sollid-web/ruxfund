@@ -1,7 +1,7 @@
 <?php
 include('../includes/server.php');
-include 'includes/derfdssf.php';
 include('../includes/functions.php');
+include 'includes/derfdssf.php';
 
 $users = loop_table($con, 'users')->num_rows;
 $a_users = loop_for_data($con, 'users', 'active', 1)->num_rows;
