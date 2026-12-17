@@ -1,26 +1,6 @@
-<IfModule mod_autoindex.c>
-    Options -Indexes
-</IfModule>
-<IfModule mod_dir.c>
-    DirectoryIndex index.php
-</IfModule>
-<IfModule mod_headers.c>
-    Header always set X-Content-Type-Options "nosniff"
-    Header always set X-Frame-Options "DENY"
-    Header always set Referrer-Policy "strict-origin-when-cross-origin"
-    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-    Header always set Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-    Header always set Access-Control-Allow-Origin "'self'"
-</IfModule>
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^$ index.php [L]
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule . index.php [L]
-</IfModule>
-<IfModule mod_authz_core.c>
-    <FilesMatch "(\.env|\.htaccess|\.gitignore|\.git|error_log|\.load)$">
-        Require all denied
-    </FilesMatch>
+    RewriteRule ^ index.php [L]
 </IfModule>
