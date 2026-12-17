@@ -1555,7 +1555,10 @@ function withdraw_m($con,$getsite){
     if ($amount < (float)$getsite['min_with'] || $amount > (float)$getsite['max_with']) { set_flash_message('Withdrawal amount is outside the allowed range.'); redirect_and_exit($_SERVER['PHP_SELF']); }
     if (!($con->pdo instanceof PDO)) { set_flash_message('Withdrawal service unavailable.'); redirect_and_exit($_SERVER['PHP_SELF']); }
     try { $con->pdo->beginTransaction();
-        $q=$con->pdo->prepare("SELECT COALESCE(SUM(CASE WHEN receiver=? AND status=1 THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type NOT IN ('Bonus','Penalty','Charges') THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type='Charges' THEN amount ELSE 0 END),0) AS balance FROM transaction FOR UPDATE");
+        // PostgreSQL does not allow FOR UPDATE on an aggregate query. Serialize
+        // withdrawals for this user instead, then calculate the balance safely.
+        $lock=$con->pdo->prepare('SELECT pg_advisory_xact_lock(?)'); $lock->execute([$sender]);
+        $q=$con->pdo->prepare("SELECT COALESCE(SUM(CASE WHEN receiver=? AND status=1 THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type NOT IN ('Bonus','Penalty','Charges') THEN amount ELSE 0 END),0)-COALESCE(SUM(CASE WHEN sender=? AND type='Charges' THEN amount ELSE 0 END),0) AS balance FROM transaction");
         $q->execute([$sender,$sender,$sender]); $balance=(float)$q->fetchColumn();
         if ($balance < $total) { $con->pdo->rollBack(); set_flash_message('Insufficient balance.'); redirect_and_exit($_SERVER['PHP_SELF']); }
         $q=$con->pdo->prepare('INSERT INTO transaction (sender,receiver,amount,type,time,paidby,status) VALUES (?,\'x\',?,\'Withdraw\',?,?,0)'); $q->execute([$sender,$amount,$time,$wallet['wallet']]);
