@@ -53,13 +53,13 @@ function notification_preferences_allow($con, int $userId, string $event): bool 
 }
 
 function notification_enqueue($con, string $event, int $userId, string $entityType='account', int $entityId=0, array $data=[]): bool {
-    if (!$con || !($con->pdo instanceof PDO) || $userId < 1) return false;
-    if (!notification_preferences_allow($con, $userId, $event)) return false;
-    $userStmt = $con->pdo->prepare('SELECT id, username, email FROM users WHERE id=? LIMIT 1'); $userStmt->execute([$userId]);
-    $user = $userStmt->fetch(PDO::FETCH_ASSOC); if (!$user || !filter_var($user['email'], FILTER_VALIDATE_EMAIL)) return false;
-    $siteStmt = $con->pdo->query('SELECT * FROM site WHERE id=1 LIMIT 1'); $site = $siteStmt->fetch(PDO::FETCH_ASSOC) ?: [];
-    $tpl = notification_template($event, $data, $site, $user); $key = notification_event_key($event, $userId, $entityType, $entityId); $now = notification_now();
     try {
+        if (!$con || !($con->pdo instanceof PDO) || $userId < 1) return false;
+        if (!notification_preferences_allow($con, $userId, $event)) return false;
+        $userStmt = $con->pdo->prepare('SELECT id, username, email FROM users WHERE id=? LIMIT 1'); $userStmt->execute([$userId]);
+        $user = $userStmt->fetch(PDO::FETCH_ASSOC); if (!$user || !filter_var($user['email'], FILTER_VALIDATE_EMAIL)) return false;
+        $siteStmt = $con->pdo->query('SELECT * FROM site WHERE id=1 LIMIT 1'); $site = $siteStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $tpl = notification_template($event, $data, $site, $user); $key = notification_event_key($event, $userId, $entityType, $entityId); $now = notification_now();
         $con->pdo->beginTransaction();
         $q = $con->pdo->prepare('INSERT INTO notifications (idempotency_key,user_id,event_type,entity_type,entity_id,recipient,subject,payload,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (idempotency_key) DO NOTHING');
         $q->execute([$key,$userId,$event,$entityType,$entityId,$user['email'],$tpl['subject'],json_encode(['data'=>$data,'html'=>$tpl['html']], JSON_UNESCAPED_SLASHES), 'queued',$now,$now]);

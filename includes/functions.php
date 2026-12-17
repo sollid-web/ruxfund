@@ -1562,8 +1562,8 @@ function withdraw_m($con,$getsite){
         $withdrawalId=(int)$con->pdo->lastInsertId();
         $q=$con->pdo->prepare('INSERT INTO transaction (sender,receiver,amount,type,time,paidby,status) VALUES (?,\'x\',?,\'Charges\',?,?,0)'); $q->execute([$sender,$fee,$time,$wallet['wallet']]);
         $con->pdo->commit();
-        notification_enqueue_transactional($con, 'withdrawal.requested', $sender, 'transaction', $withdrawalId, ['amount'=>$amount, 'wallet'=>$wallet['wallet']]);
     } catch (Throwable $e) { if ($con->pdo->inTransaction()) $con->pdo->rollBack(); error_log('Withdrawal failure event='.bin2hex(random_bytes(8))); set_flash_message('Withdrawal could not be completed.'); redirect_and_exit($_SERVER['PHP_SELF']); }
+    notification_enqueue_transactional($con, 'withdrawal.requested', $sender, 'transaction', $withdrawalId, ['amount'=>$amount, 'wallet'=>$wallet['wallet']]);
     set_flash_message('Withdrawal submitted for processing.', 'alert-success'); redirect_and_exit($_SERVER['PHP_SELF']);
 }
 
